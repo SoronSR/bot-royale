@@ -2,6 +2,7 @@
 // Han holder sig tæt på væggene og leder efter en sniper og førstehjælp.
 // Når han har en sniper, går han efter et drab. Bagefter er det tilbage til væggene.
 const LOW_HP = 60;
+const SMOKE_HP = 20; // under det her kaster han røg og flygter
 const REACH = 1.8; // så tæt på skal man være for at samle op
 const DANGER = 9; // så tæt på en modstander kører han ikke efter liv
 const REMEMBER = 3; // sekunder, han husker, hvor en modstander var
@@ -113,7 +114,7 @@ export default {
   about: 'Hipster på rulleskøjter. Henter liv og kommer tilbage',
   color: '#3fa34d',
   move: 'wheels',
-  abilities: ['dash', 'blink'],
+  abilities: ['dash', 'blink', 'smoke'],
 
   design(kit) {
     const skin = '#f2cfb3';
@@ -368,15 +369,27 @@ export default {
     // Under 60 HP, eller lige efter et drab: find liv
     if (me.hp < LOW_HP || this.recover) {
       this.targetId = null;
-      if (me.medkits > 0) {
-        todo.heal = true;
+
+      // Under 20 HP: røg, om bag en væg, og så tilbage til jagten
+      const smoke = me.hp < SMOKE_HP && me.ready.smoke;
+      if (smoke) {
+        const spots = this.seen ? coverFrom(this.seen, me, world, map) : wallSpots(me, world, map);
+        this.cover = spots.find((p) => distance(me, p) > 1.5 && !inTheWay(p)) || spots[0] || null;
+        this.coverSince = world.time;
+        this.peek = null;
+      }
+
+      if (me.medkits > 0 || this.cover) {
+        if (me.medkits > 0) todo.heal = true;
         hunt(null);
+        if (smoke) todo.use = 'smoke';
         return todo;
       }
       if (this.medkit) this.peek = null;
       // Hele banen rundt uden at finde noget: find en modstander og en væg
-      else if (lapped && this.seen && peekFromWall(this, me, world, todo, skate, shoot)) return todo;
+      else if (!smoke && lapped && this.seen && peekFromWall(this, me, world, todo, skate, shoot)) return todo;
       hunt(this.medkit);
+      if (smoke) todo.use = 'smoke';
       return todo;
     }
 
