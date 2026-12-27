@@ -1,38 +1,21 @@
-// Lortesål: en rød og grim sko på hjul. Den drejer rundt, når den ikke har en fjende at sigte på.
-// Den bruger radar og dobbeltgænger, hver gang de er klar, og sigter direkte på den nærmeste fjende.
-// Rækkefølge: væk fra ringen, flygt og reparer under 40 HP, nærmeste sniper, andre våben, liv, og så hen til den fjende, radaren har fundet.
-const LOW = 40; // under det her flygter den og reparerer sig, til den har fuldt liv
-const HALF = 50; // så mange HP bruger den et gemt liv ved
-// Våbnene fra bedst til dårligst. Resten er lige gode og kommer efter dem
-const BEST = ['sniper', 'rocket', 'rifle'];
-const rank = (id) => (BEST.includes(id) ? BEST.length - BEST.indexOf(id) : 0);
-// Er punktet inden for ringen med luft til kanten?
-const inside = (p, ring, air) => distance(p, ring) <= ring.r - Math.min(air, ring.r * 0.3);
+// Samlet skade for ét skud. Bruges til at finde det kraftigste våben
+const power = (id) => WEAPONS[id].damage * WEAPONS[id].pellets;
+const within = (p, ring, air) => distance(p, ring) <= ring.r - Math.min(air, ring.r * 0.4);
+const unit = (x, z) => {
+  const n = Math.hypot(x, z) || 1;
+  return { x: x / n, z: z / n };
+};
 
 export default {
   name: 'Lortesål',
-  about: 'En rød og grim sko på hjul',
-  color: '#c4161c',
+  about: '',
+  color: '#9fb4bd',
 
-  move: 'wheels',
-  abilities: ['radar', 'repair', 'decoy'],
+  move: 'walker',
+  abilities: ['radar', 'dash', 'repair'],
 
-  // z er fremad, så snuden peger den vej, botten vender
   design(kit) {
-    const red = '#c4161c';
-    const dark = '#7d0d12';
-    // Sål og hæl
-    kit.box({ size: [0.8, 0.2, 1.8], at: [0, 0.1, 0], round: 0.08, color: dark });
-    kit.box({ size: [0.75, 0.25, 0.5], at: [0, 0.3, -0.62], round: 0.05, color: dark });
-    // Snude, krop og skaft. De sidder skævt, for skoen er grim
-    kit.ball({ r: 0.42, at: [0.04, 0.45, 0.45], stretch: [1, 0.8, 1.05], color: red });
-    kit.box({ size: [0.72, 0.6, 1], at: [0, 0.55, -0.2], round: 0.15, color: red });
-    kit.cylinder({ r: 0.36, top: 0.44, h: 1.2, at: [-0.03, 1.35, -0.42], turn: [-5, 0, 4], color: red });
-    // Pløs og snørebånd
-    kit.box({ size: [0.4, 0.8, 0.1], at: [0.06, 1.2, 0.05], turn: [-18, 0, -9], round: 0.04, color: dark });
-    kit.tube({ points: [[-0.34, 0.85, 0.12], [0, 0.98, 0.24], [0.34, 0.8, 0.1]], r: 0.04, color: dark });
-    kit.tube({ points: [[-0.34, 1.08, 0], [0, 1.12, 0.18], [0.34, 1.16, 0]], r: 0.04, color: dark });
-    kit.gun(0.5, 0.9, 0.3);
+    kit.box({ size: [0.9, 1.6, 0.7], at: [0, 0.8, 0] });
   },
 
   drop(map) {
@@ -41,258 +24,288 @@ export default {
 
   start(me, map) {
     this.map = map;
-    this.items = {}; // ting på jorden, den har set
-    this.loot = null; // tingen, den er på vej hen til: id, og hvornår den gik efter den
-    this.skip = {}; // ting, den ikke kunne få fat i, og hvornår den må prøve igen
-    this.contacts = []; // fjender, radaren har fundet
-    this.contactAt = -10; // hvornår radaren fandt dem
-    this.radarAnswer = '';
-    this.gun = null; // våbnet, den skyder med mod den fjende, den sigter på nu
-    this.hurt = false; // under 40 HP og ikke repareret færdig endnu
-    this.dangerAt = -10; // hvornår den sidst var i fare
-    this.repairUntil = 0; // så længe står den stille og reparerer
-    this.side = random(0, 1) < 0.5 ? 1 : -1; // hvilken vej den kører rundt i udkanten
-    this.way = 0; // den tilfældige retning, den kører i, når den er gået i stå
-    this.turnedAt = -10; // hvornår den sidst valgte en tilfældig retning
+    this.found = new Map(); // ting på jorden, den har set
+    this.ignore = new Map(); // ting, den ikke kunne nå, og hvornår den må prøve igen
+    this.chase = null; // tingen, den er på vej hen til
+    this.scan = { text: '', time: -99, bots: [] }; // det seneste svar fra radaren
+    this.post = null; // punktet i udkanten, den er på vej hen til
+    this.heading = null;
+    this.alarm = -99; // hvornår der sidst var fare
+    this.fixing = 0; // reparerer indtil da
+    this.escape = 0; // går videre til et nyt sted indtil da
   },
 
   think(me, world) {
-    const { zone } = world;
-    // Lukker ringen sig nu eller om lidt, gælder den næste ring
-    const ring = zone.next && (zone.closing || zone.seconds <= 5) ? zone.next : zone;
-    this.remember(me, world);
+    this.observe(me, world);
+    const act = {};
+    const enemy = world.enemies[0];
+    const zone = world.zone;
+    // Er ringen ved at lukke, skal den også være inden for den næste
+    const rings = zone.next && (zone.closing || zone.seconds <= 8) ? [zone, zone.next] : [zone];
+    const last = rings[rings.length - 1];
+    const safe = (p, air) => rings.every((r) => within(p, r, air));
 
-    const enemy = world.enemies[0]; // den nærmeste, den kan se
-    const contact = this.contacts[0]; // den nærmeste fra radaren
-    const threat = enemy || contact;
-    const out = { aim: me.angle + 2 }; // drejer rundt
-    if (enemy) this.shoot(me, enemy, out, true);
-    else if (contact && canSee(contact)) this.shoot(me, contact, out, world.time - this.contactAt < 0.5);
-    else this.gun = null;
+    // Spurt væk, hvis et skud er ved at ramme, eller hvis et skud er tæt på,
+    // mens en fjende er tæt på, og den ikke selv kan skyde
+    const cornered = enemy && enemy.distance < 10 && !me.canFire;
+    const shot = this.incoming(me, world.shots, cornered);
+    if (shot && me.ready.dash) {
+      const spot = this.dodge(me, shot, enemy, safe);
+      act.use = { id: 'dash', x: spot.x, z: spot.z };
+      act.move = unit(spot.x - me.x, spot.z - me.z);
+      this.fixing = 0;
+      this.post = null;
+    }
 
-    if (me.hp < LOW) this.hurt = true;
-    if (me.hp >= 100) this.hurt = false;
+    if (enemy) this.fight(me, enemy, act);
 
-    let goal;
-    if (!inside(me, zone, 2) || !inside(me, ring, 2)) {
-      goal = goTo(ring);
-    } else if (this.hurt) {
-      if (this.repair(me, world, out)) return out;
-      goal = this.flee(me, zone, ring, threat);
-    } else {
-      const item = this.findLoot(me, world, zone, ring);
+    // Gemt liv under 30 HP. Imens skyder den ikke
+    if (me.hp < 30 && me.medkits > 0) {
+      act.heal = true;
+      delete act.fire;
+      delete act.reload;
+      delete act.weapon;
+    }
+
+    // Ind i ringen går forud for alt andet end at undvige
+    if (!safe(me, 2)) {
+      this.fixing = 0;
+      act.move ??= goTo(last);
+    }
+
+    if (!act.move && !act.heal && this.canRepair(me, world, safe)) {
+      if (world.time >= this.fixing) {
+        if (Math.hypot(me.vx, me.vz) < 0.3) {
+          act.use = 'repair';
+          this.fixing = world.time + ABILITIES.repair.time;
+        }
+      }
+      act.move = { x: 0, z: 0 };
+    } else if (!act.use && me.ready.radar) {
+      act.use = 'radar';
+    }
+
+    // Har den været for længe samme sted, slipper den alt og går videre
+    if (world.time >= this.escape && me.still > 5.5 && zone.r > RULES.camp.ring) {
+      if (this.chase) this.ignore.set(this.chase.id, world.time + 12);
+      this.chase = null;
+      this.post = null;
+      this.escape = world.time + 2;
+    }
+
+    if (!act.move && !enemy && world.time >= this.escape) {
+      const item = this.pickTarget(me, world, safe);
       if (item) {
-        goal = goTo(item);
-        if (item.distance < 1.8) this.pickUp(me, world, item, out);
-      } else if (contact && !enemy && inside(contact, ring, 1)) {
-        goal = goTo(contact);
-        if (!canSee(contact)) out.aim = { x: me.x + goal.x * 5, z: me.z + goal.z * 5 };
-      } else {
-        goal = goTo(this.edge(me, ring));
+        act.move = goTo(item);
+        this.grab(me, world, item, act);
       }
     }
-    out.move = this.steer(me, world, goal);
+    act.move ??= goTo(this.outskirts(me, world, last, safe));
 
-    // Halvt liv: brug det liv, den har gemt. Imens skyder den ikke
-    if (me.hp <= HALF && me.medkits > 0) {
-      out.heal = true;
-      delete out.fire;
-      delete out.reload;
-      delete out.weapon;
-      delete out.take;
-    } else {
-      this.gadgets(me, world, out);
+    if (!enemy) {
+      // Vend mod den nærmeste fjende fra radaren, hvis der er frit udsyn. Kig ellers fremad
+      const contact = this.scan.bots.find((b) => canSee(b) && distance(me, b) < RULES.view);
+      const going = Math.hypot(act.move.x, act.move.z) > 0.1;
+      if (contact) act.aim = contact;
+      else if (going) act.aim = { x: me.x + act.move.x * 6, z: me.z + act.move.z * 6 };
+      if (me.ammo === 0 && !act.heal && !act.weapon) act.reload = true;
     }
-    return out;
+    return act;
   },
 
-  // Dobbeltgænger og radar, hver gang de er klar
-  gadgets(me, world, out) {
-    if (me.ready.decoy) out.use = 'decoy';
-    else if (me.ready.radar) out.use = 'radar';
-  },
-
-  // Husk ting på jorden og fjender fra radaren, også mens den drejer rundt
-  remember(me, world) {
-    const seen = new Set(world.loot.map((l) => l.id));
-    for (const l of world.loot) this.items[l.id] = { id: l.id, what: l.what, x: l.x, z: l.z };
-    for (const [id, l] of Object.entries(this.items)) {
-      if (!seen.has(l.id) && distance(me, l) < 4 && canSee(l)) delete this.items[id];
+  observe(me, world) {
+    const now = new Set();
+    for (const l of world.loot) {
+      now.add(l.id);
+      this.found.set(l.id, { id: l.id, what: l.what, x: l.x, z: l.z });
+    }
+    for (const l of this.found.values()) {
+      if (!now.has(l.id) && distance(me, l) < RULES.near - 1 && canSee(l)) this.found.delete(l.id);
     }
 
-    // Radaren viser alle bots, så den springer sig selv over
-    if (world.radar && world.radar.length) {
-      const answer = JSON.stringify(world.radar);
-      if (answer !== this.radarAnswer) {
-        this.radarAnswer = answer;
-        this.contactAt = world.time;
-        this.contacts = world.radar.filter((b) => distance(me, b) > 1.5).map((b) => ({ x: b.x, z: b.z }));
+    if (world.radar?.length) {
+      const text = JSON.stringify(world.radar);
+      if (text !== this.scan.text) {
+        // Radaren viser alle bots, så den springer sig selv over
+        const bots = world.radar.filter((b) => distance(me, b) > 1.5).map((b) => ({ x: b.x, z: b.z }));
+        this.scan = { text, time: world.time, bots };
       }
     }
-    // Er der ingen på stedet længere, glemmer den det
-    this.contacts = this.contacts
-      .filter((c) => distance(me, c) > 4 || !canSee(c))
+    // Glem en plads, når den selv kan se, at der ikke er nogen
+    this.scan.bots = this.scan.bots
+      .filter((b) => distance(me, b) > RULES.near - 1 || !canSee(b))
       .sort((a, b) => distance(me, a) - distance(me, b));
 
-    const hot = world.enemies.length || world.hits.length || world.shots.length;
-    if (hot) this.dangerAt = world.time;
+    if (world.enemies.length || world.shots.length || world.hits.length) this.alarm = world.time;
   },
 
-  // Sigt direkte på fjenden med det bedste våben, der er skud i, og skyd, når løbet peger på den
-  shoot(me, target, out, sure) {
-    const loaded = me.weapons.filter((w) => w.ammo > 0 || w.reserve !== 0);
-    const top = Math.max(...loaded.map((w) => rank(w.id)));
-    const usable = loaded.filter((w) => rank(w.id) === top);
-    if (!usable.some((w) => w.id === this.gun)) {
-      const pick = usable[Math.floor(random(0, usable.length))] || me.weapons[0];
-      this.gun = pick ? pick.id : me.weapon;
+  // Det skud, der rammer først. Er den trængt, tæller alle skud, der er tæt på og på vej hen mod den
+  incoming(me, shots, cornered) {
+    let first = null;
+    let soonest = 0.7;
+    for (const s of shots) {
+      const dx = me.x - s.x;
+      const dz = me.z - s.z;
+      const vx = s.vx - me.vx;
+      const vz = s.vz - me.vz;
+      const speed = Math.hypot(vx, vz);
+      if (!speed) continue;
+      const time = (dx * vx + dz * vz) / (speed * speed);
+      if (time < 0 || time > soonest) continue;
+      const miss = Math.abs(dx * vz - dz * vx) / speed;
+      const reach = s.rocket ? WEAPONS.rocket.blast : RULES.radius + 0.4;
+      if (miss > reach && !(cornered && miss < 3)) continue;
+      soonest = time;
+      first = s;
     }
-
-    out.aim = { x: target.x, z: target.z };
-    out.weapon = this.gun;
-    if (me.weapon !== this.gun) return;
-    if (me.ammo === 0) out.reload = true;
-    else {
-      // Løbet skal pege inden for fjendens hitbox, som er en halv meter til hver side
-      const far = distance(me, target);
-      out.fire = sure && far <= WEAPONS[this.gun].range && Math.abs(turnTo(angleTo(target))) * far < 0.4;
-    }
+    return first;
   },
 
-  // Nærmeste sniper først, så det bedste andet våben, så det nærmeste liv. Kun ting inden for ringen
-  findLoot(me, world, zone, ring) {
-    const owns = (id) => me.weapons.some((w) => w.id === id);
-    const found = me.weapons.filter((w) => w.id !== 'pistol');
-    const full = found.length >= 2;
-    const worst = Math.min(...found.map((w) => rank(w.id)));
-    const seen = Object.values(this.items)
-      .filter((l) => inside(l, zone, 2) && inside(l, ring, 2) && !(this.skip[l.id] > world.time))
-      .map((l) => ({ ...l, distance: distance(me, l) }))
-      .sort((a, b) => a.distance - b.distance);
+  // Er der en væg mellem a og b?
+  walled(a, b) {
+    return this.map.walls.some((w) => {
+      let from = 0;
+      let to = 1;
+      for (const [axis, size] of [['x', w.w / 2], ['z', w.d / 2]]) {
+        const step = b[axis] - a[axis];
+        const gap = w[axis] - a[axis];
+        if (Math.abs(step) < 1e-6) {
+          if (Math.abs(gap) > size) return false;
+          continue;
+        }
+        const one = (gap - size) / step;
+        const two = (gap + size) / step;
+        from = Math.max(from, Math.min(one, two));
+        to = Math.min(to, Math.max(one, two));
+      }
+      return from <= to;
+    });
+  },
 
-    const guns = seen.filter((l) =>
-      l.what !== 'medkit' && l.what !== 'ammo' && !owns(l.what) && (!full || rank(l.what) > worst));
-    const top = Math.max(...guns.map((l) => rank(l.what)));
-    const best = guns.filter((l) => rank(l.what) === top);
-    let item = best.find((l) => l.what === 'sniper')
-      || best.find((l) => this.loot && l.id === this.loot.id)
-      || best[Math.floor(random(0, best.length))];
-    if (!item) item = seen.find((l) => l.what === 'medkit');
-
-    // Giv op, hvis den ikke kan få fat i tingen
-    if (!item) {
-      this.loot = null;
-    } else if (!this.loot || this.loot.id !== item.id) {
-      this.loot = { id: item.id, since: world.time, near: null };
-    } else {
-      if (item.distance >= 1.8) this.loot.near = null;
-      else if (this.loot.near === null) this.loot.near = world.time;
-      const stuck = this.loot.near !== null && world.time - this.loot.near > 1.5;
-      if (stuck || world.time - this.loot.since > 12) {
-        this.skip[item.id] = world.time + 10;
-        this.loot = null;
-        return null;
+  // Det bedste sted at spurte hen: i dækning, hvis det kan lade sig gøre, og langt fra skuddets bane
+  dodge(me, shot, enemy, safe) {
+    const length = ABILITIES.dash.speed * ABILITIES.dash.time;
+    const line = unit(shot.vx, shot.vz);
+    let best = null;
+    let top = -Infinity;
+    for (let i = 0; i < 16; i++) {
+      const turn = (i * Math.PI) / 8;
+      const p = { x: me.x + Math.cos(turn) * length, z: me.z + Math.sin(turn) * length };
+      if (Math.hypot(p.x, p.z) > this.map.size - 1 || !safe(p, 1) || this.walled(me, p)) continue;
+      const off = Math.abs((p.x - shot.x) * line.z - (p.z - shot.z) * line.x);
+      const score = off + (this.walled(p, enemy || shot) ? 20 : 0);
+      if (score > top) {
+        top = score;
+        best = p;
       }
     }
-    return item || null;
+    return best || { x: me.x - line.z * length, z: me.z + line.x * length };
   },
 
-  // Er begge pladser fulde, tager den først det våben i hånden, der skal byttes væk.
-  // Det er altid det dårligste, og kun hvis det nye er bedre
-  pickUp(me, world, item, out) {
-    const found = me.weapons.filter((w) => w.id !== 'pistol');
-    if (found.length < 2) {
-      out.take = true;
+  // Det kraftigste våben med skud i, der kan nå. Sigter der, hvor fjenden er på vej hen
+  fight(me, enemy, act) {
+    const loaded = me.weapons.filter((w) => w.ammo > 0 || w.reserve > 0);
+    const order = (loaded.length ? loaded : me.weapons).slice().sort((a, b) => power(b.id) - power(a.id));
+    // Et våben, den skal skifte til, skal kunne nå med lidt i overskud, så den ikke skifter frem og tilbage
+    const gun = order.find((w) => enemy.distance <= WEAPONS[w.id].range * (w.id === me.weapon ? 1 : 0.9)) || order[0];
+    const spot = lead(enemy);
+    act.aim = spot;
+    if (gun && gun.id !== me.weapon) {
+      act.weapon = gun.id;
       return;
     }
-
-    // Ligger der et andet våben tættere på, lader den være, så den ikke bytter forkert
-    const nearest = world.loot.reduce((a, b) => (b.distance < a.distance ? b : a), item);
-    if (nearest.id !== item.id && nearest.what !== 'medkit' && nearest.what !== 'ammo') return;
-    if (item.what !== 'medkit') {
-      const old = found.reduce((a, b) => (rank(b.id) < rank(a.id) ? b : a));
-      if (rank(old.id) >= rank(item.what)) return;
-      out.weapon = old.id;
-      out.fire = false;
-      out.reload = false;
-      if (me.weapon !== old.id) return;
-      delete out.weapon;
+    if (me.ammo === 0) {
+      act.reload = true;
+      return;
     }
-    out.take = true;
+    const off = Math.abs(turnTo(angleTo(spot))) * distance(me, spot);
+    act.fire = me.canFire && enemy.distance <= WEAPONS[me.weapon].range && off < RULES.radius;
   },
 
-  // Er der ingen fare, står den stille og reparerer. Giver true, så længe den gør det
-  repair(me, world, out) {
-    const safe = world.time - this.dangerAt > 1;
-    const usesMedkit = me.hp <= HALF && me.medkits > 0;
-    if (!safe || usesMedkit) {
-      this.repairUntil = 0;
-      return false;
-    }
-    if (world.time < this.repairUntil) {
-      out.move = { x: 0, z: 0 };
-      return true;
-    }
-    // Den skal kunne nå at køre videre, før den har stået samme sted i 8 sekunder
-    if (!me.ready.repair || me.still > 3.5) return false;
-    out.move = { x: 0, z: 0 };
-    if (Math.hypot(me.vx, me.vz) < 0.3) {
-      out.use = 'repair';
-      this.repairUntil = world.time + 3;
-    }
-    return true;
+  // Skadet, ingen fare, ingen fjender på radaren med frit udsyn, og ringen er ikke tæt på
+  canRepair(me, world, safe) {
+    if (world.time - this.alarm < 1 || !safe(me, 6)) return false;
+    if (world.time < this.fixing) return true;
+    return me.hp < RULES.hp && me.ready.repair && me.still < 3.5 && !this.scan.bots.some((b) => canSee(b));
   },
 
-  // Om bag den nærmeste væg, set fra fjenden. Er der ingen væg eller fjende, kører den videre i udkanten
-  flee(me, zone, ring, threat) {
-    if (!threat) return goTo(this.edge(me, ring));
-    const spot = this.hideFrom(me, zone, ring, threat);
-    if (!spot) return away(threat);
-    return distance(me, spot) > 1.5 ? goTo(spot) : { x: 0, z: 0 };
+  // Nærmeste liv først. Derefter det nærmeste af de kraftigste våben
+  pickTarget(me, world, safe) {
+    const near = (a, b) => distance(me, a) - distance(me, b);
+    const open = [...this.found.values()]
+      .filter((l) => safe(l, 2) && !(this.ignore.get(l.id) > world.time))
+      .sort(near);
+    let item = me.medkits < RULES.medkit.max ? open.find((l) => l.what === 'medkit') : null;
+    if (!item) {
+      const carried = me.weapons.filter((w) => w.id !== 'pistol');
+      const floor = carried.length < RULES.slots ? 0 : Math.min(...carried.map((w) => power(w.id)));
+      const guns = open.filter((l) => WEAPONS[l.what] && !me.weapons.some((w) => w.id === l.what) && power(l.what) > floor);
+      const most = Math.max(...guns.map((l) => power(l.what)));
+      item = guns.find((l) => power(l.what) === most);
+    }
+    if (!item) {
+      this.chase = null;
+      return null;
+    }
+    if (this.chase?.id !== item.id) this.chase = { id: item.id, since: world.time };
+    if (world.time - this.chase.since > 14) {
+      this.ignore.set(item.id, world.time + 12);
+      this.chase = null;
+      return null;
+    }
+    return item;
   },
 
-  // Det nærmeste sted bag en væg, set fra fjenden. Lave kasser tæller ikke, for dem kan man skyde over
-  hideFrom(me, zone, ring, threat) {
+  // Saml op. Er begge pladser fulde, holder den det svageste våben i hånden, så det er det, der bliver byttet
+  grab(me, world, item, act) {
+    if (distance(me, item) > RULES.reach) return;
+    if (WEAPONS[item.what]) {
+      const closest = world.loot.slice().sort((a, b) => a.distance - b.distance)[0];
+      if (closest && closest.id !== item.id && WEAPONS[closest.what]) return;
+      const carried = me.weapons.filter((w) => w.id !== 'pistol').sort((a, b) => power(a.id) - power(b.id));
+      if (carried.length >= RULES.slots && me.weapon !== carried[0].id) {
+        act.weapon = carried[0].id;
+        return;
+      }
+    }
+    act.take = true;
+  },
+
+  // Et nyt punkt så langt fra midten som muligt, men inden for ringen. Den bliver ved med at gå samme vej rundt
+  outskirts(me, world, ring, safe) {
+    const post = this.post;
+    if (post && !me.blocked && safe(post, 3) && distance(me, post) > 2 && world.time < post.until) return post;
+    if (me.blocked) this.heading = null;
+
+    const spots = [];
+    for (let i = 0; i < 32; i++) {
+      const c = Math.cos((i * Math.PI) / 16);
+      const s = Math.sin((i * Math.PI) / 16);
+      spots.push({ x: c * (this.map.size - 2), z: s * (this.map.size - 2) });
+      const r = Math.max(0, ring.r - 3.5);
+      spots.push({ x: ring.x + c * r, z: ring.z + s * r });
+    }
+    const fits = spots.filter((p) =>
+      Math.hypot(p.x, p.z) <= this.map.size - 1.5 && safe(p, 3) &&
+      !this.map.walls.some((w) => Math.abs(p.x - w.x) < w.w / 2 + 1 && Math.abs(p.z - w.z) < w.d / 2 + 1));
+    const walk = fits.filter((p) => distance(me, p) > 6.5 && distance(me, p) < 18);
+    const score = (p) => {
+      const way = unit(p.x - me.x, p.z - me.z);
+      const same = this.heading ? way.x * this.heading.x + way.z * this.heading.z : random(-1, 1);
+      return Math.hypot(p.x, p.z) + same * 4;
+    };
     let best = null;
-    for (const wall of this.map.walls) {
-      // Den af væggens fire sider, der vender mest væk fra fjenden
-      const sides = [
-        { nx: 1, nz: 0, out: wall.w / 2 },
-        { nx: -1, nz: 0, out: wall.w / 2 },
-        { nx: 0, nz: 1, out: wall.d / 2 },
-        { nx: 0, nz: -1, out: wall.d / 2 },
-      ];
-      const facing = (s) => s.nx * (wall.x - threat.x) + s.nz * (wall.z - threat.z);
-      const back = sides.reduce((a, b) => (facing(b) > facing(a) ? b : a));
-      const spot = { x: wall.x + back.nx * (back.out + 1.2), z: wall.z + back.nz * (back.out + 1.2) };
-      if (Math.hypot(spot.x, spot.z) > this.map.size - 1) continue;
-      if (!inside(spot, zone, 3) || !inside(spot, ring, 3)) continue;
-      if (!best || distance(me, spot) < distance(me, best)) best = spot;
+    let top = -Infinity;
+    for (const p of walk.length ? walk : fits) {
+      const value = score(p);
+      if (value > top) {
+        top = value;
+        best = p;
+      }
     }
-    return best;
-  },
-
-  // Næste punkt på vej rundt i udkanten med luft til ringen. Er ringen mindre end banen, følger den ringen
-  edge(me, ring) {
-    const { x, z, r } = ring;
-    const angle = Math.atan2(me.z - z, me.x - x) + this.side * Math.min(1, 6 / Math.max(r, 1));
-    const dx = Math.cos(angle);
-    const dz = Math.sin(angle);
-    // Så langt er der fra ringens midte og ud til væggen i den retning
-    const along = x * dx + z * dz;
-    const wall = -along + Math.sqrt(Math.max(0, along * along - x * x - z * z + this.map.size * this.map.size));
-    const reach = Math.max(0, Math.min(r - 4, wall - 2));
-    return { x: x + dx * reach, z: z + dz * reach };
-  },
-
-  // Er den gået i stå, kører den i en tilfældig retning i et sekund. Ellers kører den mod målet
-  steer(me, world, goal) {
-    if (world.time - this.turnedAt >= 1 && (me.blocked || me.still > 3)) {
-      this.way = random(-Math.PI, Math.PI);
-      this.side = random(0, 1) < 0.5 ? 1 : -1;
-      this.turnedAt = world.time;
-    }
-    if (world.time - this.turnedAt < 1) return { x: Math.cos(this.way), z: Math.sin(this.way) };
-    return goal;
+    if (!best) return { x: ring.x, z: ring.z };
+    this.heading = unit(best.x - me.x, best.z - me.z);
+    this.post = { ...best, until: world.time + 6 };
+    return this.post;
   },
 };
