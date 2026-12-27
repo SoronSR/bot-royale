@@ -43,11 +43,12 @@ export class Show {
   begin(m) {
     this.clear();
     this.time = m.t;
+    this.stage.setMap(m.map);
     this.bots = m.bots.map((q, i) => {
       const body = makeBody(q.spec);
       body.root.visible = false;
       this.s.add(body.root);
-      return { ...q, i, body, kills: m.stats[i][0], place: m.stats[i][1], alive: !m.stats[i][1] || !!m.result, hp: RULES.hp, x: 0, y: 0, z: 0, a: 0, walk: 0, gun: null, pod: null };
+      return { ...q, i, body, kills: m.stats[i][0], place: m.stats[i][1], alive: !m.stats[i][1], won: m.won[i], hp: RULES.hp, x: 0, y: 0, z: 0, a: 0, walk: 0, gun: null, pod: null };
     });
     for (const l of m.loot) this.addLoot(l);
   }
@@ -170,6 +171,7 @@ export class Show {
         k = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 1;
       this.zone = a.z.map((v, i) => (i < 3 ? mix(v, b.z[i], k) : v));
       this.stage.setZone(this.zone);
+      this.stage.lid((t - RULES.fallTime) / 1.4);
       const fall = Math.max(0, 1 - t / RULES.fallTime);
       for (const q of this.bots) {
         const p = a.b[q.i],

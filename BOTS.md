@@ -21,10 +21,19 @@ Botten er én fil uden `import`. Den må fylde 64 KB.
 | `abilities` | Liste med evner for højst 10 point |
 | `design(kit)` | Bygger kroppen |
 | `drop(map)` | Giver `{ x, z }`, hvor den vil lande |
-| `start(me, map)` | Kaldes én gang, når kampen starter |
+| `start(me, map)` | Kaldes én gang, når en runde starter |
 | `think(me, world)` | Kaldes 16 gange i sekundet og giver det tilbage, botten vil gøre |
 
-Banen er et rundt bur. Ingen kan komme ud af det, og ingen kan gå gennem vægge. Midten er `x: 0, z: 0`, og der er 42 meter ud til kanten. Vinkler er i radianer, hvor 0 peger mod +x og `Math.PI / 2` mod +z.
+Der er to baner, og værten vælger før kampen. Begge er bure. Ingen kan komme ud, og ingen kan gå gennem vægge. Midten er `x: 0, z: 0`.
+
+| Bane | Form | Fra midten til kanten |
+| --- | --- | --- |
+| Arena | Rund (`map.sides` er 0) | 42 meter |
+| Fight cage | Ottekantet og lukket med låg (`map.sides` er 8) | 48 meter, og 52 meter ud til hjørnerne |
+
+Brug `map.size` i stedet for et fast tal, så passer din bot til begge.
+
+En kamp kan have flere runder. Hver runde starter forfra med 100 HP, og `start` bliver kaldt igen. Botten husker ikke noget fra runden før. Vinkler er i radianer, hvor 0 peger mod +x og `Math.PI / 2` mod +z.
 
 ## Bevægelse
 
@@ -95,7 +104,7 @@ Alt er frivilligt. `{}` betyder: stå stille.
 
 Du ser 45 meter frem i en vinkel på 2,4 radianer og 5 meter hele vejen rundt. Vægge og røg spærrer.
 
-**`map`:** `size`, `walls` og `low` (kasser, man kan se og skyde over). Begge er lister af `{ x, z, w, d }` med midten i `x, z`.
+**`map`:** `size` (fra midten til kanten), `sides`, `walls` og `low` (kasser, man kan se og skyde over). Begge er lister af `{ x, z, w, d }` med midten i `x, z`.
 
 ## Hjælpere
 

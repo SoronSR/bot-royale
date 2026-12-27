@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { makeMap } from '../sim/map.js';
+import { buildCage } from './cage.js';
 const SEA = '#0f5266',
   mat = (color, o) => new THREE.MeshStandardMaterial({ color, roughness: 0.7, ...o }),
   ease = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
@@ -51,10 +52,27 @@ export class Stage {
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.04;
     s.add(sun);
+    return sun;
   }
-  makeArena() {
-    const s = new THREE.Scene(),
-      { R, boxes } = this.map,
+  // skifter bane. Lys, storm og markør er de samme på dem alle
+  setMap(id) {
+    if (this.map.id === id) return;
+    this.map = makeMap(id);
+    this.ground3d.removeFromParent();
+    this.ground3d.traverse((o) => o.geometry?.dispose());
+    this.arena.add((this.ground3d = this.makeGround()));
+  }
+  // så langt væk skal kameraet være for at vise hele banen
+  whole(d) {
+    return (d * this.map.far) / 42;
+  }
+  // låget på et lukket bur: 0 er åbent, 1 er lukket
+  lid(k) {
+    this.ground3d.userData.lid?.(Math.max(0, Math.min(1, k)));
+  }
+  makeGround() {
+    const s = new THREE.Group(),
+      { R, far, sides, boxes } = this.map,
       add = (g, m, y = 0) => {
         const q = new THREE.Mesh(g, m);
         q.position.y = y;
@@ -62,8 +80,12 @@ export class Stage {
         s.add(q);
         return q;
       };
-    this.light(s, R + 6);
-    s.fog = new THREE.Fog(SEA, 110, 230);
+    const shade = this.sun.shadow.camera;
+    shade.left = shade.bottom = -(far + 6);
+    shade.right = shade.top = far + 6;
+    shade.updateProjectionMatrix();
+    if (sides) s.add((s.userData.cage = buildCage(this.map, mat)));
+    else {
     // pladen
     add(new THREE.CylinderGeometry(R + 0.5, R - 1.5, 3, 96), mat('#d3e3dd'), -1.5);
     add(new THREE.CylinderGeometry(R + 0.9, R + 0.9, 0.7, 96, 1, true), mat('#ffc61a', { side: THREE.DoubleSide }), -0.5);
@@ -81,6 +103,8 @@ export class Stage {
     for (const r of [10, 20, 30]) add(new THREE.RingGeometry(r - 0.12, r + 0.12, 96).rotateX(-Math.PI / 2), paint, 0.01);
     add(new THREE.RingGeometry(R - 1.1, R - 0.5, 96).rotateX(-Math.PI / 2), mat('#ffffff', { polygonOffset: true, polygonOffsetFactor: -2 }), 0.01);
     for (let i = 0; i < 4; i++) add(new THREE.PlaneGeometry(0.24, R - 11.5).rotateX(-Math.PI / 2).translate(0, 0, 10 + (R - 11.5) / 2).rotateY((i * Math.PI) / 2 + Math.PI / 4), paint, 0.01);
+    }
+    s.userData.lid = s.userData.cage?.userData.lid;
     const wall = mat('#23758a', { roughness: 0.55 }),
       cap = mat('#f2f6f5'),
       crate = mat('#ffc61a', { roughness: 0.5 }),
@@ -95,6 +119,16 @@ export class Stage {
       t.castShadow = t.receiveShadow = true;
       s.add(t);
     }
+    const floor = add(new THREE.CircleGeometry(far + 0.4, sides || 96).rotateZ(sides ? Math.PI / sides : 0).rotateX(-Math.PI / 2), this.storm.floor, 0.03);
+    floor.renderOrder = 1;
+    floor.receiveShadow = false;
+    return s;
+  }
+  makeArena() {
+    const s = new THREE.Scene(),
+      R = this.map.R;
+    this.sun = this.light(s, 58);
+    s.fog = new THREE.Fog(SEA, 130, 260);
     // stormen: violet uden for ringen og en væg af lys
     this.storm = {
       floor: new THREE.ShaderMaterial({
@@ -122,8 +156,10 @@ export class Stage {
           }`,
       }),
     };
-    add(new THREE.CircleGeometry(R + 0.4, 96).rotateX(-Math.PI / 2), this.storm.floor, 0.03).renderOrder = 1;
-    this.stormWall = add(new THREE.CylinderGeometry(1, 1, 7, 128, 1, true), this.storm.wall, 3.5);
+    s.add((this.ground3d = this.makeGround()));
+    this.stormWall = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 7, 128, 1, true), this.storm.wall);
+    this.stormWall.position.y = 3.5;
+    s.add(this.stormWall);
     this.stormWall.renderOrder = 5;
     this.setZone(null);
     // markøren til landingsstedet
@@ -203,7 +239,7 @@ export class Stage {
       'wheel',
       (e) => {
         e.preventDefault();
-        if (!this.lock) this.goal.dist = Math.max(3, Math.min(110, this.goal.dist * Math.exp(e.deltaY * 0.001)));
+        if (!this.lock) this.goal.dist = Math.max(3, Math.min(140, this.goal.dist * Math.exp(e.deltaY * 0.001)));
       },
       { passive: false },
     );
@@ -226,6 +262,7 @@ export class Stage {
     const c = Math.cos(v.pitch);
     this.cam.position.set(v.x + Math.sin(v.yaw) * c * v.dist, Math.max(0.3, v.y + Math.sin(v.pitch) * v.dist), v.z + Math.cos(v.yaw) * c * v.dist);
     this.cam.lookAt(v.x, v.y, v.z);
+    this.ground3d.userData.cage?.userData.away(v.dist);
     this.storm.floor.uniforms.t.value = this.storm.wall.uniforms.t.value = t;
     // panelerne dækker lidt af siden, så midten flyttes
     this.cam.setViewOffset(innerWidth, innerHeight, this.shift || 0, 0, innerWidth, innerHeight);

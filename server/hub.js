@@ -5,7 +5,7 @@ import { networkInterfaces, hostname } from 'node:os';
 import { accept } from './ws.js';
 import { tidy as clean } from '../src/sim/order.js';
 const MOST = 8,
-  SEATS = 16;
+  SEATS = 32; // op til 16 med hver sin bot, og resten ser med
 const tidy = (s, n, or) => clean(s, n) || or;
 export const addresses = (port) =>
   Object.values(networkInterfaces())

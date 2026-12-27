@@ -5,7 +5,10 @@ import { Brain } from '../src/brain/sandbox.js';
 import { Game } from '../src/sim/game.js';
 import { RULES, WEAPONS, ABILITIES, MOVES } from '../src/rules.js';
 import { canSee } from '../src/sim/view.js';
-import { makeMap } from '../src/sim/map.js';
+import { makeMap, MAPS } from '../src/sim/map.js';
+import { World } from '../src/sim/world.js';
+import { begin, hear, room } from '../src/net/match.js';
+import { listBots, readBot } from '../server/files.js';
 import { makeBody } from '../src/render/body.js';
 import { Box3, Vector3 } from 'three';
 import { check } from './check.js';
@@ -138,14 +141,17 @@ await test('ingen evne gør en bot usynlig, uovervindelig eller blokerer skade',
 });
 await test('banen kan ikke ændres', async () => {
   const m = makeMap(),
-    was = JSON.stringify(m);
+    was = JSON.stringify(MAPS);
+  assert.throws(() => (MAPS.cage.R = 99));
+  assert.throws(() => MAPS.cage.boxes.pop());
+  assert.throws(() => (MAPS.cage = m));
   assert.throws(() => (m.R = 99));
   assert.throws(() => (m.boxes[0].x = 99));
   assert.throws(() => m.boxes.pop());
   await fight([`export default { start(me, map) { map.size = 999; map.walls.length = 0 }, think() { return { map: { walls: [] }, walls: [] } } }`, idle], 6);
-  assert.equal(JSON.stringify(makeMap()), was);
+  assert.equal(JSON.stringify(MAPS), was);
 });
-await test('ingen kan gå gennem vægge eller forlade buret', async () => {
+for (const id of Object.keys(MAPS)) await test(`ingen kan gå gennem vægge eller forlade banen: ${MAPS[id].name}`, async () => {
   // vilde bots, der løber, hopper, spurter og teleporterer ind i alting, med alle slags bevægelse
   const wild = (move, ab) =>
     `export default { move: '${move}', abilities: ${JSON.stringify(ab)}, start() { this.a = 0 }, think(me) { if (me.blocked || random() < 0.03) this.a = random(0, 6.28); const p = { x: me.x + Math.cos(this.a) * 99, z: me.z + Math.sin(this.a) * 99 }; return { move: { x: Math.cos(this.a), z: Math.sin(this.a) }, jump: true, aim: this.a, use: { id: random() < 0.5 ? 'dash' : 'blink', ...p } } } }`;
@@ -154,7 +160,7 @@ await test('ingen kan gå gennem vægge eller forlade buret', async () => {
     const brain = await Brain.load(wild(m, ['dash', 'blink']), i + 1);
     E.push({ spec: brain.spec, brain });
   }
-  const g = new Game(E, 9);
+  const g = new Game(E, 9, id);
   let blinks = 0;
   g.hurt = () => {};
   const at = g.bots.map((b) => [b.x, b.z]);
@@ -164,7 +170,7 @@ await test('ingen kan gå gennem vægge eller forlade buret', async () => {
     g.step();
     blinks += g.events.filter((e) => e.a === 'blink').length;
     for (const [i, b] of g.bots.entries()) {
-      assert.ok(Math.hypot(b.x, b.z) <= g.map.R - RULES.radius + 0.11, 'ude af buret');
+      assert.ok(g.world.out(b.x, b.z) <= g.map.R - RULES.radius + 0.11, 'ude af buret');
       assert.ok(!g.world.touches(b.x, b.z, RULES.radius - 0.11), 'inde i en væg');
       assert.ok(g.world.sees(...at[i], b.x, b.z), 'gennem en væg');
       at[i] = [b.x, b.z];
@@ -172,6 +178,20 @@ await test('ingen kan gå gennem vægge eller forlade buret', async () => {
   }
   assert.ok(blinks > 200);
   E.forEach((e) => e.brain.close());
+});
+await test('begge baner er ens fra alle fire sider, og alle ting kan nås', () => {
+  for (const m of Object.values(MAPS)) {
+    const w = new World(m),
+      key = (L) => L.map((q) => q.join()).sort().join(' ');
+    assert.equal(key(m.boxes.map((b) => [b.x || 0, b.z || 0, b.w, b.d])), key(m.boxes.map((b) => [-b.z || 0, b.x || 0, b.d, b.w])), m.name);
+    for (const s of m.spots) assert.ok(!w.blocked(s.x, s.z) && w.path(2.6, 2.6, s.x, s.z).length, `${m.name} ${s.x},${s.z}`);
+    for (const b of m.boxes) for (const i of [-1, 1]) for (const j of [-1, 1]) assert.ok(w.out(b.x + (i * b.w) / 2, b.z + (j * b.d) / 2) < m.R, m.name);
+    // et skud stopper altid ved buret, uanset retning
+    for (let a = 0; a < 6.3; a += 0.05) {
+      const t = w.ray(Math.cos(a) * 20, Math.sin(a) * 20, Math.cos(a) * 99, Math.sin(a) * 99);
+      assert.ok(t <= 1 && w.out(Math.cos(a) * (20 + 99 * t), Math.sin(a) * (20 + 99 * t)) <= m.R + 0.001, m.name);
+    }
+  }
 });
 await test('ingen evne ændrer på en anden bot', async () => {
   for (const id of Object.keys(ABILITIES)) {
@@ -227,6 +247,81 @@ await test('en pull request må kun røre forfatterens egen mappe', () => {
   assert.equal(f('bots/simon/bot.js'), 0);
   for (const p of ['src/rules.js', 'bots/rune/bot.js', 'bots/simon2/bot.js', 'bots/_skabelon/bot.js', 'CLAUDE.md', '.github/workflows/bots.yml', 'bots/simon/../rune/bot.js', 'bots/simon/model.glb', 'bots/simon/x/y.js']) assert.equal(f(p), 1, p);
   assert.equal(f('bots/simon/bot.js', '120000'), 1);
+});
+await test('runder, værtens valg og tilskuere', async () => {
+  const got = new Map(),
+    wait = async (f, what) => {
+      for (let i = 0; i < 400; i++) {
+        if (f()) return;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      assert.fail(what);
+    },
+    of = (id, k) => (got.get(id) || []).filter((m) => (k ? m.k === k : !m.k)),
+    enter = (id) => {
+      got.set(id, []);
+      hear({ k: 'in', id, name: `P${id}` });
+    },
+    tell = (id, m) => hear({ k: 'm', id, m });
+  begin(
+    ({ to, s }) => {
+      if (s) for (const [id, L] of got) if (!to || to === id) L.push(JSON.parse(s));
+    },
+    { name: 'T', listBots, readBot },
+  );
+  enter(1);
+  enter(2); // har ingen bot
+  for (const n of [1, 2]) {
+    tell(1, { k: 'add', file: '_skabelon/bot.js' });
+    await wait(() => room.seats.size === n, 'bot sat ind');
+    await new Promise((r) => setTimeout(r, 450));
+  }
+  // kun værten bestemmer, og kun lovlige valg tæller
+  for (const m of [{ k: 'goal', n: 9 }, { k: 'map', id: 'cage' }, { k: 'start' }]) tell(2, m);
+  for (const n of [0, 11, 1.5, '3', null]) tell(1, { k: 'goal', n });
+  for (const id of ['__proto__', 'ny', null]) tell(1, { k: 'map', id });
+  assert.deepEqual([room.goal, room.map, room.phase], [1, 'arena', 'lobby']);
+  tell(1, { k: 'goal', n: 2 });
+  tell(1, { k: 'map', id: 'cage' });
+  tell(1, { k: 'start' });
+  assert.equal(room.phase, 'drop');
+  // vinder: nummer 0, 1, uafgjort og 0. Den første med to runder vinder kampen
+  for (const [i, dead] of [[1], [0], [0, 1], [1]].entries()) {
+    room.until = 0;
+    await wait(() => room.phase === 'live' && room.round === i + 1, `runde ${i + 1}`);
+    tell(1, { k: 'goal', n: 1 });
+    tell(1, { k: 'map', id: 'arena' });
+    assert.deepEqual([room.goal, room.map, room.g.map.id], [2, 'cage', 'cage']);
+    if (i === 1) {
+      enter(3); // kommer midt i runden og ser med
+      await wait(() => of(3).length, 'tilskueren får kampen at se');
+      assert.equal(of(3, 'match')[0].map, 'cage');
+      assert.deepEqual(of(3, 'match')[0].won, [1, 0]);
+      tell(3, { k: 'steer', on: true });
+      assert.ok(room.g.bots.every((b) => !b.pilot));
+    }
+    const g = room.g;
+    g.time = 5;
+    for (const d of dead) g.bots[d].hp = 0;
+    await wait(() => room.phase === (i === 3 ? 'over' : 'pause'), `slut på runde ${i + 1}`);
+  }
+  const R = of(2, 'result');
+  assert.deepEqual(R.map((r) => r.won), [[1, 0], [1, 1], [1, 1], [2, 1]]);
+  assert.deepEqual(R.map((r) => [r.last, r.champ]), [[false, -1], [false, -1], [false, -1], [true, 0]]);
+  assert.equal(of(2, 'match').length, 4);
+  assert.ok(of(2).length > 4);
+  assert.deepEqual([...room.seats.values()].map((s) => s.wins), [1, 0]);
+  // tre uafgjorte i træk stopper kampen, så den aldrig kører i ring
+  tell(1, { k: 'start' });
+  for (let i = 0; i < 3; i++) {
+    room.until = 0;
+    await wait(() => room.phase === 'live' && room.round === i + 1, 'uafgjort runde');
+    room.g.time = 5;
+    for (const b of room.g.bots) b.hp = 0;
+    await wait(() => room.phase !== 'live', 'uafgjort slut');
+  }
+  assert.equal(room.phase, 'over');
+  assert.equal(of(2, 'result').at(-1).champ, -1);
 });
 await test('skabelonen virker', async () => {
   const r = await check(readFileSync('bots/_skabelon/bot.js', 'utf8'));

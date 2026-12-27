@@ -2,11 +2,15 @@
 // Et menneske kan vælge sin bot og sit landingssted. Alt andet bestemmer spillet.
 import { Brain } from '../brain/sandbox.js';
 import { Game } from '../sim/game.js';
-import { makeMap } from '../sim/map.js';
+import { MAPS } from '../sim/map.js';
+import { World } from '../sim/world.js';
 import { RULES, WEAPONS, LIMITS } from '../rules.js';
 const GUNS = Object.keys(WEAPONS),
   r2 = (v) => Math.round(v * 100) / 100,
-  R = makeMap().R;
+  WORLDS = Object.fromEntries(Object.entries(MAPS).map(([id, m]) => [id, new World(m)])),
+  GOALS = 10, // så mange runder kan en kamp højst gå til
+  PAUSE = 5, // sekunder mellem to runder
+  DRAWS = 3; // så mange uafgjorte runder i træk stopper kampen
 let post = () => {},
   disk = null;
 const send = (to, o) => post({ to, s: JSON.stringify(o) });
@@ -16,8 +20,12 @@ export const room = {
   people: new Map(),
   seats: new Map(), // nøgle → { key, owner, who, code eller file, spec, spot, points, wins, games }
   host: 0,
-  phase: 'lobby',
+  phase: 'lobby', // lobby → drop → load → live → (pause → load → live) → over
   until: 0,
+  map: 'arena',
+  goal: 1, // så mange runder skal en bot vinde for at vinde kampen
+  round: 0,
+  draws: 0,
   g: null,
   line: [], // botterne i den kamp, der kører
   events: [],
@@ -32,6 +40,8 @@ export const room = {
       left: this.phase === 'drop' ? Math.max(0, r2((this.until - performance.now()) / 1000)) : 0,
       host: this.host,
       manual: this.manual,
+      map: this.map,
+      goal: this.goal,
       people: [...this.people.values()].map((c) => ({ id: c.id, name: c.name })),
       seats: [...this.seats.values()].map(({ key, owner, who, spec, points, wins, games, spot }) => ({ key, owner, who, spec, points, wins, games, chosen: !!spot })),
     });
@@ -58,11 +68,14 @@ export const room = {
     const g = this.g;
     send(to, {
       k: 'match',
+      map: this.map,
+      goal: this.goal,
+      round: this.round,
+      won: this.line.map((s) => s.rounds),
       t: r2(g.time),
       bots: this.line.map(({ key, owner, who, spec }) => ({ key, owner, who, spec })),
       loot: g.loot.map((l) => [l.id, l.what, r2(l.x), r2(l.z)]),
       stats: g.bots.map((b) => [b.kills, b.place]),
-      result: g.result,
     });
   },
   tell() {
@@ -163,7 +176,12 @@ export const room = {
   toDrop() {
     this.phase = 'drop';
     this.until = performance.now() + RULES.dropTime * 1000;
-    for (const s of this.seats.values()) s.spot = null;
+    this.line = [];
+    this.round = this.draws = 0;
+    for (const s of this.seats.values()) {
+      s.spot = s.run = null;
+      s.rounds = 0;
+    }
     this.lobby();
   },
   async toLive() {
@@ -171,9 +189,11 @@ export const room = {
     const line = [],
       E = [],
       seed = (Math.random() * 2 ** 32) >>> 0;
-    for (const s of this.seats.values()) {
+    // de samme bots er med i alle runder, og deres kode bliver kun hentet før den første
+    for (const s of this.round ? this.line : this.seats.values()) {
       try {
-        const brain = await Brain.load(s.file ? disk.readBot(s.file) : s.code, seed + line.length * 977);
+        s.run ??= s.file ? disk.readBot(s.file) : s.code;
+        const brain = await Brain.load(s.run, seed + line.length * 977);
         s.spec = brain.spec;
         E.push({ spec: brain.spec, brain, spot: s.spot });
         line.push(s);
@@ -188,26 +208,41 @@ export const room = {
       return this.lobby();
     }
     this.line = line;
+    this.round++;
     this.events = [];
-    this.g = new Game(E, seed);
+    this.g = new Game(E, seed, this.map);
     this.g.events = [];
     this.phase = 'live';
     this.lobby();
     this.scene();
   },
+  // en runde er slut. Er der fundet en vinder af kampen, eller skal der spilles en til?
   toOver() {
-    const N = this.line;
-    for (const r of this.g.result) {
-      const s = N[r.id];
-      s.points += r.points;
-      s.games++;
-      if (r.place === 1) s.wins++;
+    const N = this.line,
+      L = this.g.result,
+      first = L.filter((r) => r.place === 1);
+    for (const r of L) N[r.id].points += r.points;
+    let champ = null;
+    if (first.length === 1) {
+      const s = N[first[0].id];
+      this.draws = 0;
+      if (++s.rounds >= this.goal) champ = s;
+    } else this.draws++;
+    const last = !!champ || this.draws >= DRAWS;
+    if (last) {
+      // går kampen i stå, vinder den, der har flest runder, hvis der kun er én
+      const most = Math.max(...N.map((s) => s.rounds)),
+        top = N.filter((s) => s.rounds === most);
+      if (!champ && most && top.length === 1) champ = top[0];
+      for (const s of N) s.games++;
+      if (champ) champ.wins++;
     }
-    this.phase = 'over';
-    send(0, { k: 'result', L: this.g.result });
+    send(0, { k: 'result', L, round: this.round, goal: this.goal, won: N.map((s) => s.rounds), last, champ: N.indexOf(champ), next: PAUSE });
     this.logs();
     for (const b of this.g.bots) b.brain.close();
-    this.sweep();
+    this.phase = last ? 'over' : 'pause';
+    this.until = performance.now() + PAUSE * 1000;
+    if (last) this.sweep();
     this.lobby();
   },
   toLobby() {
@@ -246,7 +281,8 @@ export function hear({ k, id, name, m }) {
     send(id, { k: 'room', name: room.name, you: id });
     room.files(q);
     room.lobby();
-    if (room.g) room.scene(id);
+    // kommer man midt i en kamp, ser man med fra det øjeblik
+    if (room.phase === 'live') room.scene(id);
     return;
   }
   if (!c) return;
@@ -281,7 +317,7 @@ export function hear({ k, id, name, m }) {
     }
     case 'spot': {
       const s = room.seats.get(`p${id}`);
-      if (room.phase !== 'drop' || !s || !Number.isFinite(m.x) || !Number.isFinite(m.z) || Math.hypot(m.x, m.z) > R) return;
+      if (room.phase !== 'drop' || !s || !Number.isFinite(m.x) || !Number.isFinite(m.z) || WORLDS[room.map].out(m.x, m.z) > MAPS[room.map].R) return;
       s.spot = { x: m.x, z: m.z };
       if ([...room.seats.values()].every((q) => q.spot || !q.owner)) room.until = Math.min(room.until, performance.now() + 1500);
       return room.lobby();
@@ -289,6 +325,14 @@ export function hear({ k, id, name, m }) {
     case 'manual':
       if (!boss || !free) return;
       room.manual = m.on === true;
+      return room.lobby();
+    case 'map':
+      if (!boss || !free || !Object.hasOwn(MAPS, m.id)) return;
+      room.map = m.id;
+      return room.lobby();
+    case 'goal':
+      if (!boss || !free || !Number.isInteger(m.n) || m.n < 1 || m.n > GOALS) return;
+      room.goal = m.n;
       return room.lobby();
     case 'steer':
       return room.steer(c, m.on === true);
@@ -302,7 +346,8 @@ export function hear({ k, id, name, m }) {
       return;
     }
     case 'start':
-      if (!boss || !free) return;
+      if (!free) return;
+      if (!boss) return room.no(c, 'Kun værten kan starte kampen');
       if (room.seats.size < 2) return room.no(c, 'Der skal være mindst to bots');
       return room.toDrop();
     case 'lobby':
@@ -327,7 +372,7 @@ export function begin(tell, { name, listBots, readBot }) {
     const now = performance.now();
     debt = Math.min(0.25, debt + (now - last) / 1000);
     last = now;
-    if (room.phase === 'drop' && now > room.until) void room.toLive();
+    if ((room.phase === 'drop' || room.phase === 'pause') && now > room.until) void room.toLive();
     if (room.phase !== 'live') {
       debt = 0;
       return;

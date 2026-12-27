@@ -1,5 +1,6 @@
 // Afstande, sigtelinjer, sammenstød og ruter på banen.
 import { RULES } from '../rules.js';
+import { sidesOf } from './map.js';
 const G = 1,
   CLEAR = RULES.radius + 0.12;
 
@@ -42,6 +43,7 @@ export class World {
   constructor(map) {
     this.map = map;
     this.R = map.R;
+    this.sides = sidesOf(map);
     this.tall = map.boxes.filter((b) => !b.low);
     this.low = map.boxes.filter((b) => b.low);
     const n = (this.n = Math.ceil(map.R / G) * 2 + 3);
@@ -53,6 +55,18 @@ export class World {
     this.mark = new Uint32Array(n * n);
     this.run = 0;
   }
+  // hvor langt ude mod buret er punktet? Ved kanten er det præcis R, også i en ottekant
+  out(x, z) {
+    if (!this.sides.length) return Math.hypot(x, z);
+    let m = 0;
+    for (const [a, b] of this.sides) m = Math.max(m, a * x + b * z);
+    return m;
+  }
+  // punktet selv, eller det nærmeste på vej mod midten, der er højst m ude
+  within(x, z, m) {
+    const k = Math.min(1, m / (this.out(x, z) || 1));
+    return [x * k, z * k];
+  }
   at(i, j) {
     return [(i - this.o) * G, (j - this.o) * G];
   }
@@ -61,7 +75,7 @@ export class World {
     return c(z) * this.n + c(x);
   }
   blocked(x, z, r = CLEAR) {
-    if (Math.hypot(x, z) > this.R - r) return true;
+    if (this.out(x, z) > this.R - r) return true;
     for (const b of this.map.boxes) {
       const dx = Math.max(0, Math.abs(x - b.x) - b.w / 2),
         dz = Math.max(0, Math.abs(z - b.z) - b.d / 2);
@@ -72,7 +86,12 @@ export class World {
   // første væg på linjen. Burets tremmer stopper også skud
   ray(x, z, dx, dz) {
     let t = 2;
-    if (Math.hypot(x + dx, z + dz) > this.R) {
+    for (const [a, b] of this.sides) {
+      const v = a * dx + b * dz,
+        l = this.R - a * x - b * z;
+      if (v > l && v > 0) t = Math.min(t, Math.max(0, l / v));
+    }
+    if (!this.sides.length && Math.hypot(x + dx, z + dz) > this.R) {
       const a = dx * dx + dz * dz,
         b = x * dx + z * dz,
         q = (-b + Math.sqrt(Math.max(0, b * b - a * (x * x + z * z - this.R * this.R)))) / a;
@@ -86,7 +105,7 @@ export class World {
   }
   // rører en bot, der står her, en høj væg eller burets tremmer?
   touches(x, z, r = RULES.radius - 0.05) {
-    if (Math.hypot(x, z) > this.R - r) return true;
+    if (this.out(x, z) > this.R - r) return true;
     return this.tall.some((b) => Math.hypot(Math.max(0, Math.abs(x - b.x) - b.w / 2), Math.max(0, Math.abs(z - b.z) - b.d / 2)) < r);
   }
   // skubber en bot ud af vægge. Giver gulvets højde under den
@@ -119,7 +138,14 @@ export class World {
     }
     const l = Math.hypot(b.x, b.z),
       m = this.R - r;
-    if (l > m) {
+    for (const [nx, nz] of this.sides) {
+      const over = nx * b.x + nz * b.z - m;
+      if (over > 0) {
+        b.x -= nx * over;
+        b.z -= nz * over;
+      }
+    }
+    if (!this.sides.length && l > m) {
       b.x *= m / l;
       b.z *= m / l;
     }

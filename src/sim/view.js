@@ -116,6 +116,7 @@ export function worldView(g, b) {
 // kortet, som alle får udleveret inden kampen. Hvor våbnene ligger, står der ikke
 export const mapView = (map) => ({
   size: r2(map.R),
+  sides: map.sides,
   walls: map.boxes.filter((b) => !b.low).map(({ x, z, w, d }) => ({ x: r2(x), z: r2(z), w: r2(w), d: r2(d) })),
   low: map.boxes.filter((b) => b.low).map(({ x, z, w, d }) => ({ x: r2(x), z: r2(z), w: r2(w), d: r2(d) })),
 });

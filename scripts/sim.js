@@ -1,5 +1,6 @@
 // npm run sim -- 50        Lader botterne i mappen bots kæmpe 50 kampe i fuld fart og viser, hvem der er bedst.
 // npm run sim -- 50 hus/froeen.js mig/min.js     Kun de bots
+// MAP=cage npm run sim -- 50                     I det lukkede fight cage
 import { Brain } from '../src/brain/sandbox.js';
 import { Game } from '../src/sim/game.js';
 import { RULES } from '../src/rules.js';
@@ -23,7 +24,7 @@ for (let i = 0; i < n; i++) {
     const brain = await Brain.load(codes.get(id), seed * 31 + j);
     E.push({ spec: brain.spec, brain });
   }
-  const g = new Game(E, seed);
+  const g = new Game(E, seed, process.env.MAP);
   while (!g.result && g.time < 400) {
     const t = performance.now();
     g.step();

@@ -10,10 +10,10 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z),
 
 export class Game {
   // entries: [{ spec, brain, spot }]. brain har start(), drop() og think()
-  constructor(entries, seed) {
+  constructor(entries, seed, map = 'arena') {
     this.seed = seed >>> 0;
     this.rnd = random(this.seed ^ 0x5eed);
-    this.map = makeMap();
+    this.map = makeMap(map);
     this.world = new World(this.map);
     this.time = 0;
     this.ticks = 0;
@@ -65,7 +65,7 @@ export class Game {
     }));
     this.alive = this.bots.length;
     const R = this.map.R;
-    this.zone = { x: 0, z: 0, r: R + 4, ox: 0, oz: 0, or: R + 4, nx: 0, nz: 0, nr: 0, stage: 0, closing: false, at: 0 };
+    this.zone = { x: 0, z: 0, r: this.map.far + 4, ox: 0, oz: 0, or: this.map.far + 4, nx: 0, nz: 0, nr: 0, stage: 0, closing: false, at: 0 };
     this.nextZone();
     this.scatter();
     const mv = mapView(this.map);
@@ -77,9 +77,8 @@ export class Game {
       const want = entries[i].spot || b.brain.drop(mv) || {},
         ok = Number.isFinite(want.x) && Number.isFinite(want.z),
         a = this.rnd() * 7,
-        l = Math.sqrt(this.rnd()) * (R - 6),
-        k = ok ? Math.min(1, (R - 3) / (Math.hypot(want.x, want.z) || 1)) : 0;
-      [b.x, b.z] = this.world.freePoint(ok ? want.x * k : Math.cos(a) * l, ok ? want.z * k : Math.sin(a) * l);
+        l = Math.sqrt(this.rnd()) * (R - 6);
+      [b.x, b.z] = this.world.freePoint(...(ok ? this.world.within(want.x, want.z, R - 3) : [Math.cos(a) * l, Math.sin(a) * l]));
     }
     // to bots kan ikke lande oven i hinanden
     for (let n = 0; n < 40; n++)
@@ -135,12 +134,7 @@ export class Game {
   // næste punkt på vejen derhen. Ruten bliver gemt, så den ikke skal regnes ud hele tiden
   route(b, x, z) {
     if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
-    const R = this.map.R,
-      l = Math.hypot(x, z);
-    if (l > R - 1) {
-      x *= (R - 1) / l;
-      z *= (R - 1) / l;
-    }
+    [x, z] = this.world.within(x, z, this.map.R - 1);
     let p = b.path;
     if (!p || Math.hypot(p.x - x, p.z - z) > 1.5 || this.time > p.until) {
       if (p && p.made === this.ticks) return null; // én ny rute pr. tur

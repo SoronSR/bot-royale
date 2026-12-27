@@ -22,7 +22,7 @@ Spillet er et battle royale. Hver spiller laver sin egen AI-bot, slipper den ned
 - **Ingen bot kan være uovervindelig.** Alle kan tage skade hele tiden, fra de er landet.
 - **Ingen bot kan have skjold** eller andet, som blokerer eller mindsker skade.
 - **Ingen kan forandre banen.** Vægge, kasser, størrelse og udseende er låst. En bot må ikke flytte, fjerne, ødelægge eller tilføje noget på den.
-- **Banen er et bur.** Der er tremmer hele vejen rundt.
+- **Banen er et bur.** Der er tremmer eller hegn hele vejen rundt. Det gælder begge baner, Arena og Fight cage.
 - **Ingen kan forlade banen,** heller ikke ved at hoppe, svæve, spurte eller teleportere.
 - **Ingen kan gå gennem vægge.** Det gælder også evner. Teleport stopper ved den første væg.
 - **Man kan ikke skrive noget, som ændrer på andre AI-bots.** Man må ikke ændre deres kode, HP, fart, sigte, våben, evner eller udseende. Man kan kun påvirke dem ved at ramme dem med spillets våben.

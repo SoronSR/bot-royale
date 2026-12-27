@@ -297,6 +297,14 @@ td i {
   accent-color: var(--storm);
 }
 
+.folk label:not(.switch) {
+  display: grid;
+  gap: 4px;
+}
+.go kbd {
+  margin-left: 6px;
+}
+
 /* landing */
 .dropbar {
   position: absolute;
@@ -347,6 +355,11 @@ td i {
   display: block;
   font-weight: 500;
   font-size: 18px;
+}
+.top small {
+  font-size: 18px;
+  font-weight: 650;
+  color: var(--paper);
 }
 .top .hot {
   background: var(--storm);
