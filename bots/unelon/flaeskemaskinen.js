@@ -1,13 +1,13 @@
 // Flæskemaskinen: halvt maskine, halvt bacon og helt uden bordmanerer.
 // Pigge, laserkanoner og bobler er pynt. Al skade kommer fra spillets våben, som reglerne kræver.
-const KAEFT = ['Spis den, din frikadelle!', 'BÆÆÆÆÆÆØØØV!', 'Dut dut dut dut dut!', 'Rundbarberet!', 'Smag på flæsket!', 'Øf øf, taber!', 'Vil du ha sovs på?', 'WIIIIIIIIIIIII!'];
+const KAEFT = ['Spis den, din frikadelle!', 'BÆÆÆÆÆÆØØØV!', 'Dut dut dut dut dut!', 'Rundbarberet!', 'Smag på flæsket!', 'Øf øf, taber!', 'Vil du ha sovs på?', 'WIIIIIIIIIIIII!', 'Bomber væk!', 'Kig op, dit pattegris!', 'Frikadelle fra oven!'];
 
 export default {
   name: 'Flæskemaskinen',
-  about: '50 % maskine, 50 % bacon. Spytter skud ud af munden og snurrer rundt',
+  about: 'Flyvende flæsk. Svæver ind over dig, smider bomber og er væk igen',
   color: '#ff5f8f',
-  move: 'hopper',
-  abilities: ['decoy', 'dash', 'repair'],
+  move: 'hover',
+  abilities: ['blink', 'decoy', 'magnet'],
 
   design(kit) {
     const steel = '#8b9aa3',
@@ -119,75 +119,113 @@ export default {
     this.side = 1;
     this.goal = null;
     this.spinEnd = 0;
-    this.still = 0;
-    this.line = 0;
+    this.spinAt = 0;
+    this.fooled = false; // er den første klon sendt af sted?
+    this.leap = { x: 0, z: 0 };
   },
 
   shout() {
     return KAEFT[Math.floor(random(0, KAEFT.length))];
   },
 
-  // det bedste våben til afstanden. Et ladt våben går forud for et, der skal lades
+  // bomber først, hvis den ikke selv står i eksplosionen. Ellers det bedste våben til afstanden
   pick(me, d) {
-    const order = d < 8 ? ['shotgun', 'smg', 'rifle', 'pistol', 'sniper', 'rocket'] : d < 24 ? ['rifle', 'smg', 'rocket', 'sniper', 'pistol', 'shotgun'] : ['sniper', 'rifle', 'rocket', 'smg', 'pistol', 'shotgun'];
-    const have = (f) => order.find((g) => me.weapons.some((w) => w.id === g && f(w)));
+    const bomb = me.weapons.find((w) => w.id === 'rocket');
+    if (bomb && d > 5.5 && (bomb.ammo > 0 || (bomb.reserve > 0 && d > 12))) return 'rocket';
+    const order = d < 8 ? ['shotgun', 'smg', 'rifle', 'pistol', 'sniper'] : d < 24 ? ['rifle', 'smg', 'sniper', 'pistol', 'shotgun'] : ['sniper', 'rifle', 'smg', 'pistol', 'shotgun'],
+      have = (f) => order.find((g) => me.weapons.some((w) => w.id === g && f(w)));
     return have((w) => w.ammo > 0) || have((w) => w.reserve > 0) || 'pistol';
+  },
+
+  // hvor gerne vil den have en ting? Raketstyret og ammunition til det kommer først
+  want(me, l) {
+    const have = me.weapons.find((w) => w.id === l.what),
+      bomb = me.weapons.find((w) => w.id === 'rocket');
+    if (l.what === 'rocket') return !bomb ? 14 : bomb.reserve < 6 ? 9 : 0;
+    if (l.what === 'ammo') return bomb && bomb.reserve < 4 ? 8 : me.weapons.some((w) => w.id !== 'pistol' && w.reserve < WEAPONS[w.id].mag) ? 3 : 0;
+    if (l.what === 'medkit') return me.medkits < 3 ? 5 : 0;
+    return me.weapons.length < 3 && !have ? 4 : 0;
   },
 
   think(me, world) {
     const z = world.zone,
-      t = world.time,
-      e = world.enemies[0];
+      t = world.time;
     if (random() < 0.04 || (me.blocked && random() < 0.2)) this.side *= -1;
-    if (!z.inside) return { move: goTo(z.next), aim: e ? lead(e) : z.next, fire: !!e, jump: true, use: 'dash' };
+    const near = world.loot.find((l) => l.distance < RULES.reach),
+      take = !!near && this.want(me, near) > 0,
+      jumpTo = (d) => ({ x: me.x + d.x * 9, z: me.z + d.z * 9 }),
+      safe = (p) => distance(p, z) < z.r - 1.5;
 
-    // midt i snurreturen: rundt, op i luften, og skyd i alle retninger
-    if (t < this.spinEnd) return { move: this.leap, aim: me.angle + 1.5, fire: true, jump: true, say: 'WIIIIIIIIIIIII!' };
+    // den svageste tæt på, og helst en, der står klods op ad andre, så bomben rammer flere
+    const score = (e) => e.distance + e.hp * 0.12 - 6 * world.enemies.filter((q) => q !== e && distance(q, e) < 4).length,
+      e = [...world.enemies].sort((a, b) => score(a) - score(b))[0];
+
+    if (!z.inside) {
+      const d = goTo(z.next),
+        gun = e ? this.pick(me, e.distance) : me.weapon;
+      return { move: d, aim: e ? lead(e, gun) : z.next, weapon: gun, fire: !!e && !(gun === 'rocket' && e.distance < 5.5), take, use: me.ready.blink ? { id: 'blink', ...jumpTo(d) } : null };
+    }
+
+    // snurretur: rundt og rundt, mens den skyder i alle retninger. Aldrig med bomber
+    if (t < this.spinEnd && me.weapon !== 'rocket') return { move: this.leap, aim: me.angle + 1.5, fire: true, say: 'WIIIIIIIIIIIII!' };
 
     if (e) {
       const gun = this.pick(me, e.distance),
         range = WEAPONS[gun].range,
+        target = lead(e, gun),
         back = away(e),
-        round = around(e, this.side);
-      // en modstander helt tæt på: snur rundt, og land et nyt sted
-      if (e.distance < 7 && me.onGround && me.ready.dash && me.ammo > 2) {
+        round = around(e, this.side),
+        over = toward(e),
+        bomb = world.shots.find((s) => s.rocket && s.distance < 9);
+      let use = null;
+      // lige hen over hovedet på den og videre, så der er plads til en bombe i nakken
+      if (e.distance < 8 && me.ready.blink && safe(jumpTo(over))) use = { id: 'blink', ...jumpTo(over) };
+      else if (bomb && me.ready.blink) use = { id: 'blink', ...jumpTo(around(bomb, this.side)) };
+      // klonen flyver den modsatte vej, så de skal gætte
+      else if (me.ready.decoy) use = { id: 'decoy', ...jumpTo(around(e, -this.side)) };
+      if (!use && e.distance < 6 && t > this.spinAt && me.weapon !== 'rocket' && me.ammo > 2) {
         this.spinEnd = t + 0.9;
+        this.spinAt = t + 6;
         this.leap = { x: round.x + back.x * 0.4, z: round.z + back.z * 0.4 };
-        return { move: this.leap, aim: me.angle + 1.5, fire: true, jump: true, use: { id: 'dash', x: me.x + this.leap.x * 8, z: me.z + this.leap.z * 8 }, say: this.shout() };
+        return { move: this.leap, aim: me.angle + 1.5, fire: true, say: this.shout() };
       }
-      const weak = me.hp < 55 && e.hp > me.hp,
-        pull = weak ? back : e.distance > Math.min(22, range * 0.7) ? toward(e) : e.distance < (gun === 'shotgun' ? 3 : 7) ? back : { x: 0, z: 0 };
+      const weak = me.hp < 50 && e.hp > me.hp,
+        far = gun === 'rocket' ? 18 : Math.min(22, range * 0.7),
+        close = gun === 'rocket' ? 9 : gun === 'shotgun' ? 3 : 7,
+        pull = weak || e.distance < close ? back : e.distance > far ? over : { x: 0, z: 0 };
       return {
-        move: canSee(e) && !(e.distance > range) ? { x: round.x + pull.x * 0.9, z: round.z + pull.z * 0.9 } : goTo(e),
-        aim: lead(e, gun),
+        move: e.distance > range ? goTo(e) : { x: round.x + pull.x * 0.9, z: round.z + pull.z * 0.9 },
+        aim: target,
         weapon: gun,
-        jump: true,
-        fire: e.distance < range * 0.95 && Math.abs(turnTo(angleTo(lead(e, gun)))) < 0.25,
-        use: world.hits.length || me.hp < 70 ? 'decoy' : null,
+        fire: e.distance < range * 0.95 && Math.abs(turnTo(angleTo(target))) < (gun === 'rocket' ? 0.12 : 0.25),
+        take,
+        use,
         say: this.shout(),
       };
     }
 
-    if (me.hp <= 60 && me.medkits) return { heal: true };
-    if (world.hits.length) this.still = 0;
-    if (t < this.still) return { aim: me.angle + 0.5 };
-    if (me.hp <= 75 && me.ready.repair && !world.hits.length) {
-      this.still = t + 3.1;
-      return { use: 'repair' };
+    // den første klon kommer, så snart reglerne tillader det, også selv om ingen er i nærheden
+    if (!this.fooled && me.ready.decoy) {
+      this.fooled = true;
+      const d = goTo(this.goal || z.next);
+      return { move: d, use: { id: 'decoy', x: me.x - d.x * 9, z: me.z - d.z * 9 }, say: 'Hvem af os er flæsket?' };
     }
 
-    const loot = world.loot.find((l) =>
-      l.what === 'medkit' ? me.medkits < 3 : l.what === 'ammo' ? me.weapons.some((w) => w.id !== 'pistol' && w.reserve < WEAPONS[w.id].mag) : me.weapons.length < 3 && !me.weapons.some((w) => w.id === l.what),
-    );
-    if (loot) return { move: goTo(loot), aim: loot, take: true, jump: loot.distance > 5 };
+    if (me.hp <= 60 && me.medkits && !world.hits.length) return { move: goTo(z.next), heal: true };
 
+    const loot = world.loot
+      .filter((l) => this.want(me, l) > 0 && distance(l, z) < z.r - 1)
+      .sort((a, b) => this.want(me, b) / (b.distance + 4) - this.want(me, a) / (a.distance + 4))[0];
+    if (loot) return { move: goTo(loot), aim: loot, take, use: loot.distance > 3 && loot.distance < 11 ? 'magnet' : null };
+
+    // ingen at se: flyv rundt i ringen efter et nyt mål
     if (!this.goal || distance(this.goal) < 3 || distance(this.goal, z.next) > z.next.r) {
       const a = random(0, 6.28),
         r = Math.sqrt(random()) * z.next.r * 0.9;
       this.goal = { x: z.next.x + Math.cos(a) * r, z: z.next.z + Math.sin(a) * r };
     }
-    const near = world.hits[0] || world.sounds[0],
-      low = me.weapons.find((w) => w.ammo < WEAPONS[w.id].mag * 0.6 && w.reserve > 0);
-    return { move: goTo(this.goal), aim: near ? near.angle : this.goal, jump: true, reload: true, weapon: low ? low.id : this.pick(me, 18) };
+    const noise = world.hits[0] || world.sounds[0],
+      low = [...me.weapons].reverse().find((w) => w.ammo < WEAPONS[w.id].mag * 0.6 && w.reserve > 0);
+    return { move: goTo(this.goal), aim: noise ? noise.angle : this.goal, reload: true, weapon: low ? low.id : this.pick(me, 18) };
   },
 };
