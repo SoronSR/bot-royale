@@ -1,8 +1,8 @@
 export default {
   name: 'Rustflækkeren',
-  about: 'Hvid kanin med blå bandana.',
+  about: 'Sur hvid kanin med blå bandana og sixpack.',
   color: '#0000ff',
-  move: 'walker',
+  move: 'wheels',
   abilities: ['blink', 'smoke'],
 
   design(kit) {
@@ -14,35 +14,65 @@ export default {
       kit.ball({ at, r, stretch, color, turn: [0, 0, tilt] });
     }
 
-    // Krop, hale og hoved.
-    oval([0, 0.53, 0], 0.46, [0.98, 1, 0.86]);
+    // Overkroppen er bred over skuldrene og smallere i livet.
+    oval([0, 0.53, -0.02], 0.46, [0.85, 1, 0.73]);
+    oval([0, 0.74, 0], 0.51, [1, 0.48, 0.64]);
     oval([0, 0.4, -0.43], 0.19, [1, 1, 1]);
-    oval([0, 1.15, 0.04], 0.49, [1, 0.82, 0.86]);
+    oval([0, 1.24, 0.04], 0.49, [1, 0.78, 0.86]);
 
+    // Skygge i furerne mellem de tre par mavemuskler.
+    oval([0, 0.514, 0.223], 0.319, [0.86, 0.98, 0.41], '#acb9cc');
     for (const side of [-1, 1]) {
-      // Bagben, fødder og forpoter.
+      for (const [y, z, width, tilt] of [
+        [0.694, 0.313, 0.297, 9],
+        [0.517, 0.34, 0.277, 4],
+        [0.341, 0.301, 0.237, -4]
+      ]) {
+        kit.box({
+          at: [side * (width / 2 + 0.002), y, z],
+          size: [width, 0.18, 0.202], round: 0.061,
+          turn: [0, side * 12, side * tilt], color: white
+        });
+      }
+
+      oval([side * 0.3, 0.523, 0.188], 0.225, [0.35, 1, 0.49], white, -side * 15);
+
+      // Forpoterne holdes ude fra kroppen, så hele maven er synlig.
       oval([side * 0.37, 0.37, -0.04], 0.31, [0.87, 1, 0.96]);
       oval([side * 0.4, 0.14, 0.19], 0.32, [0.72, 0.44, 1]);
-      oval([side * 0.34, 0.59, 0.27], 0.23, [0.57, 1, 0.61], white, -side * 24);
+      oval([side * 0.498, 0.697, 0.075], 0.238, [0.95, 1, 0.96]);
+      oval([side * 0.589, 0.538, 0.202], 0.226, [0.79, 1, 0.84], white, side * 26);
+      oval([side * 0.56, 0.389, 0.334], 0.183, [1, 0.9, 0.93], white, -side * 12);
 
-      // Lange ører, øjne, lysreflekser og kinder.
-      oval([side * 0.235, 1.668, 0.02], 0.35, [0.38, 1, 0.26], white, -side * 18);
-      oval([side * 0.204, 1.2, 0.42], 0.062, [0.82, 1, 0.58], black);
-      oval([side * 0.204 - 0.012, 1.22, 0.451], 0.014, [1, 1, 1]);
-      oval([side * 0.091, 1.058, 0.433], 0.117, [1, 0.84, 0.74]);
+      // Ører, sammenknebne øjne og kraftige bryn, der falder ind mod næsen.
+      oval([side * 0.235, 1.704, 0.02], 0.316, [0.42, 1, 0.29], white, -side * 18);
+      oval([side * 0.188, 1.244, 0.427], 0.079, [0.98, 0.72, 0.46], black, side * 19);
+      oval([side * 0.17, 1.245, 0.462], 0.015, [1, 1, 0.6]);
+      kit.plate({
+        at: [side * 0.19, 1.302, 0.425], turn: [0, side * 27, 0],
+        points: [[-0.134, -0.063], [-0.104, 0.007], [0.162, 0.087],
+          [0.118, 0.018], [-0.074, -0.069]].map(([x, y]) => [side * x, y]),
+        thick: 0.038, round: 0.008, color: black
+      });
+      oval([side * 0.094, 1.108, 0.436], 0.122, [1, 0.8, 0.75], white, -side * 13);
     }
-    oval([0, 1.103, 0.51], 0.045, [1, 0.72, 0.62], black);
-
-    // Blå bandana med foldet spids og knude.
-    oval([0, 0.853, 0], 0.44, [1, 0.26, 0.9], blue);
-    kit.plate({
-      at: [0, 0.829, 0.376], color: blue,
-      points: [[-0.31, 0.034], [0.31, 0.034], [0, -0.25]],
-      turn: [-12, 0, 0], thick: 0.042, round: 0.014
+    oval([0, 1.153, 0.523], 0.052, [1, 0.69, 0.62], black);
+    kit.tube({
+      points: [[-0.135, 1.026, 0.481], [-0.076, 1.064, 0.521], [0, 1.081, 0.516],
+        [0.076, 1.064, 0.521], [0.135, 1.026, 0.481]],
+      r: 0.015, color: black
     });
-    oval([0.408, 0.866, -0.081], 0.091, [1, 0.94, 1], blue);
-    oval([0.544, 0.918, -0.105], 0.158, [1, 0.35, 0.28], blue, 21);
-    oval([0.522, 0.787, -0.114], 0.151, [1, 0.39, 0.25], blue, -32);
+
+    // Den blå bandana sidder tæt under hagen, fri af den øverste række.
+    oval([0, 0.899, 0], 0.45, [1, 0.18, 0.89], blue);
+    kit.plate({
+      at: [0, 0.886, 0.35], color: blue,
+      points: [[-0.3, 0.018], [0.3, 0.018], [0, -0.09]],
+      turn: [-32, 0, 0], thick: 0.056, round: 0.014
+    });
+    oval([0.425, 0.919, -0.081], 0.091, [1, 0.94, 1], blue);
+    oval([0.561, 0.971, -0.105], 0.158, [1, 0.35, 0.28], blue, 21);
+    oval([0.539, 0.84, -0.114], 0.151, [1, 0.39, 0.25], blue, -32);
   },
 
   drop(map) {
@@ -53,7 +83,9 @@ export default {
     this.walls = map.walls;
     this.wallIndex = -1;
     this.fights = [];
-    this.hadTarget = false;
+    this.approachId = null;
+    this.avoidingFight = false;
+    this.shotAtOthers = new Map();
     this.areaStart = { x: me.x, z: me.z };
     this.lastStill = 0;
     this.leaving = false;
@@ -64,33 +96,89 @@ export default {
     this.attacker = null;
     this.lastShotAt = null;
     this.seenWeapons = new Map();
+    // Våbnenes faste tal fra BOTS.md. Hagl og raketter er angivet
+    // ved fuld træffer. Det er spillet, der afgør den faktiske skade.
+    this.guns = {
+      pistol:  { damage: 12,    rate: 3.3, range: 34 },
+      smg:     { damage: 8,     rate: 10,  range: 30 },
+      shotgun: { damage: 9 * 7, rate: 1.1, range: 15 },
+      rifle:   { damage: 17,    rate: 5,   range: 50 },
+      sniper:  { damage: 62,    rate: 0.6, range: 80 },
+      rocket:  { damage: 55,    rate: 0.7, range: 45 }
+    };
   },
 
   think(me, world) {
     const action = {};
     const radius = 1 / 2;  // Fælles hitbox på 1 meter i diameter.
 
-    // Et blink ud og et tilbage. Afstanden vælges på ny for hvert blink.
-    if (me.ready.blink) {
-      let angle = this.returnAngle;
-      if (angle === null) {
-        angle = random(0, 2 * Math.PI);
-        this.returnAngle = angle + Math.PI;
-      } else {
-        this.returnAngle = null;
+    // Hold plads til hitboxen. Under lukning skal målet også ligge i næste ring.
+    const zone = world.zone;
+    const ring = zone.closing && zone.next?.r > 0 ? zone.next : zone;
+    const inside = (p, circle) => distance(p, circle) <= Math.max(0, circle.r - radius);
+    const safe = p => inside(p, zone) && (ring === zone || inside(p, ring));
+    const returning = zone.inside === false || !safe(me);
+    const refuge = inside(me, zone) ? ring : zone;
+
+    // Kontrollér skridtet ved fuld fart mellem to af de 16 beslutninger pr. sekund.
+    const maxStep = MOVES.wheels.speed / 16;
+    const stepSafe = (from, move, test = safe) => move && test({
+      x: from.x + move.x * maxStep,
+      z: from.z + move.z * maxStep
+    });
+
+    // Find først det indkommende skud, der vil krydse vores hitbox tidligst.
+    // Sammenlign også med vores egen bevægelse, når vi allerede er på vej.
+    let dodge = null;
+    let firstHit = Infinity;
+    if (!returning) {
+      for (const shot of world.shots) {
+        const dx = me.x - shot.x, dz = me.z - shot.z;
+        const vx = shot.vx - me.vx, vz = shot.vz - me.vz;
+        const speed = Math.hypot(vx, vz);
+        if (!speed) continue;
+        const time = (dx * vx + dz * vz) / (speed * speed);
+        if (time <= 0 || time >= firstHit) continue;
+        const offset = (dz * vx - dx * vz) / speed;
+        if (Math.abs(offset) > (shot.rocket ? 4 : radius)) continue;
+
+        // Gå på tværs af skudlinjen, på den side vi er tættest på.
+        const side = offset < 0 ? -1 : 1;
+        const evade = { x: -side * vz / speed, z: side * vx / speed };
+        const opposite = { x: -evade.x, z: -evade.z };
+        if (stepSafe(me, evade)) dodge = evade;
+        else if (stepSafe(me, opposite)) dodge = opposite;
+        else continue;
+        firstHit = time;
       }
-      const meters = random(1, 5);
-      action.use = {
-        id: 'blink',
+    }
+
+    // Brug hele blinkets rækkevidde, når stormen tillader det.
+    if (me.ready.blink) {
+      const angle = dodge ? Math.atan2(dodge.z, dodge.x) : (this.returnAngle ?? random(0, 2 * Math.PI));
+      const meters = 9;
+      const landing = {
         x: me.x + meters * Math.cos(angle),
         z: me.z + meters * Math.sin(angle)
       };
+      if (!returning && safe(landing)) {
+        action.use = { id: 'blink', ...landing };
+        this.returnAngle = !dodge && this.returnAngle === null ? angle + Math.PI : null;
+      } else {
+        this.returnAngle = null;
+        const inward = toward(refuge);
+        const step = Math.min(meters, distance(me, refuge));
+        const back = { x: me.x + step * inward.x, z: me.z + step * inward.z };
+        if (step >= 1 && (safe(back) || (returning && distance(back, refuge) < distance(me, refuge)))) {
+          action.use = { id: 'blink', ...back };
+        }
+      }
     }
 
-    // Ligger punktet inden for en hitbox omkring strålen fra Rustflækkeren?
-    function inLine(point, angle) {
-      const dx = point.x - me.x;
-      const dz = point.z - me.z;
+    // Ligger punktet inden for en hitbox omkring sigtelinjen?
+    function inLine(point, angle, from = me) {
+      const dx = point.x - from.x;
+      const dz = point.z - from.z;
       const x = Math.cos(angle);
       const z = Math.sin(angle);
       return dx * x + dz * z > 0 && Math.abs(dx * z - dz * x) <= radius;
@@ -115,46 +203,109 @@ export default {
       this.attacker = null;
     }
 
-    // Nominel skade og skud pr. sekund fra BOTS.md. Tallene bruges kun
-    // til at vælge våben og mål. Spillet afgør den faktiske skade.
-    const damage = { pistol: 12, smg: 8, shotgun: 9 * 7, rifle: 17, sniper: 62, rocket: 55 };
-    const rate = { pistol: 3.3, smg: 10, shotgun: 1.1, rifle: 5, sniper: 0.6, rocket: 0.7 };
-    const dps = id => damage[id] * rate[id];
-    let weapon = 'pistol';
-    for (const gun of me.weapons) {
-      if ((gun.ammo > 0 || gun.reserve > 0) && dps(gun.id) > dps(weapon)) weapon = gun.id;
+    // Sammenlign tiden fra første skud til sidste nødvendige træffer.
+    // Ved samme tid, eller uden et mål, gælder højeste nominelle DPS.
+    const guns = this.guns;
+    const dps = id => guns[id].damage * guns[id].rate;
+    const shots = (id, enemy) => Math.ceil(enemy.hp / guns[id].damage);
+    function duration(id, enemy) {
+      if (!enemy) return 0;
+      if (enemy.distance > guns[id].range) return Infinity;
+      return (shots(id, enemy) - 1) / guns[id].rate;
     }
-    if (weapon !== me.weapon) action.weapon = weapon;
-    if (me.ammo === 0 && weapon === me.weapon) action.reload = true;
-
-    let pickup = null;
-    for (const item of world.loot) {
-      if (dps(item.what) > dps(pickup ? pickup.what : weapon)) pickup = item;
+    function better(id, other, enemy) {
+      const time = duration(id, enemy);
+      const previous = duration(other, enemy);
+      return time < previous || (time === previous && dps(id) > dps(other));
     }
-    if (pickup && pickup.distance <= 1.8) action.take = true;
-
-    const shots = e => Math.ceil(e.hp / damage[weapon]);
-    let target = null;
-    for (const e of world.enemies) {
-      const critical = shots(e) <= 2;
-      if (!target || (critical && shots(target) > 2) || e.hp < target.hp) target = e;
+    const available = me.weapons.filter(g => g.ammo > 0 || g.reserve > 0);
+    function bestWeapon(enemy) {
+      let best = 'pistol';
+      for (const gun of available) {
+        if (better(gun.id, best, enemy)) best = gun.id;
+      }
+      return best;
     }
 
-    if (this.attacker) {
-      const shooter = world.enemies.find(e => e.id === this.attacker.id);
-      if (shooter) {
-        const current = world.enemies.find(e => e.id === this.lastShotAt);
-        target = current && shots(current) < shots(shooter) ? current : shooter;
+    let focus = null;
+    let current = null;
+    let shooter = null;
+    for (const enemy of world.enemies) {
+      const id = bestWeapon(enemy);
+      if (enemy.distance > guns[id].range) continue;
+      const candidate = {
+        enemy, id, critical: shots(id, enemy) <= 2, time: duration(id, enemy)
+      };
+      if (enemy.id === this.lastShotAt) current = candidate;
+      if (enemy.id === this.attacker?.id) shooter = candidate;
+      if (!focus || (candidate.critical && !focus.critical) ||
+          (candidate.critical === focus.critical && enemy.hp < focus.enemy.hp)) {
+        focus = candidate;
       }
     }
+    if (shooter) focus = current && current.time < shooter.time ? current : shooter;
+    const weapon = focus?.id ?? bestWeapon(null);
+    const target = focus?.enemy;
+    if (weapon !== me.weapon) action.weapon = weapon;
+    else if (me.ammo === 0) action.reload = true;
 
-    // Botten kan kun kende til kampe, den selv har set eller hørt.
-    if (world.sounds.length || world.enemies.length) {
-      this.fights = world.sounds.map(sound => ({
+    let pickup = null;
+    if (!returning) {
+      for (const item of world.loot) {
+        if (!guns[item.what] || !safe(item)) continue;
+        if (better(item.what, pickup ? pickup.what : weapon, target)) pickup = item;
+      }
+      if (pickup && pickup.distance <= 1.8) action.take = true;
+    }
+
+    // Lyden angiver kun et omtrentligt sted. Sammenhold våben og position
+    // med de synlige fjenders sigteretning. Det er et skøn over, hvem der skød.
+    for (const [id, time] of this.shotAtOthers) {
+      if (world.time - time > 3) this.shotAtOthers.delete(id);
+    }
+    const heard = [];
+    for (const sound of world.sounds) {
+      const source = {
         x: me.x + Math.cos(sound.angle) * sound.distance,
         z: me.z + Math.sin(sound.angle) * sound.distance
-      }));
-      for (const e of world.enemies) this.fights.push({ x: e.x, z: e.z });
+      };
+      heard.push(source);
+      let sourceBot = null;
+      for (const e of world.enemies) {
+        if (e.weapon !== sound.weapon) continue;
+        if (!sourceBot || distance(e, source) < distance(sourceBot, source)) sourceBot = e;
+      }
+      if (!sourceBot || inLine(me, sourceBot.angle, sourceBot)) continue;
+      if (world.enemies.some(e => e.id !== sourceBot.id && inLine(e, sourceBot.angle, sourceBot))) {
+        this.shotAtOthers.set(sourceBot.id, world.time);
+      }
+    }
+    if (heard.length || world.enemies.length) {
+      this.fights = [...heard, ...world.enemies.map(e => ({ x: e.x, z: e.z }))];
+    }
+
+    // Gå mod dækning ved en enlig modstander eller en, der lige har
+    // skudt mod en anden. Hold ellers afstand til de registrerede kampe.
+    const approach = world.enemies.find(e => safe(e) &&
+      (world.enemies.length === 1 || this.shotAtOthers.has(e.id)));
+    const approachId = approach?.id ?? null;
+    const avoidFight = !approach && (heard.length > 0 || world.enemies.length > 1);
+    const distanceToFight = point => {
+      let nearest = Infinity;
+      for (const fight of this.fights) nearest = Math.min(nearest, distance(point, fight));
+      return nearest;
+    };
+
+    // Undgå at et tilfældigt blink fører tilbage i den kamp, vi forlader.
+    // Storm og akut undvigelse har stadig førsteprioritet.
+    if (avoidFight && !returning && !dodge && action.use?.id === 'blink') {
+      const before = distanceToFight(me);
+      if (distanceToFight(action.use) < before) {
+        const back = { id: 'blink', x: 2 * me.x - action.use.x, z: 2 * me.z - action.use.z };
+        if (safe(back) && distanceToFight(back) >= before) action.use = back;
+        else delete action.use;
+        this.returnAngle = null;
+      }
     }
 
     // Blink har førsteprioritet. Læg ellers røgen mellem os og den
@@ -166,45 +317,24 @@ export default {
       action.use = { id: 'smoke', x: me.x + direction.x * meters, z: me.z + direction.z * meters };
     }
 
-    // Søg væk fra det aktuelle område. Vælg den væg, der har længst
-    // afstand til den nærmeste kendte kamp. Uden observationer følges rækkefølgen.
+    // Vælg kun dækning, hvis selve punktet ved væggen er sikkert.
     const walls = this.walls;
-    const nextWall = () => {
-      const first = (this.wallIndex + 1) % walls.length;
-      let next = first;
-      let mostSpace = -1;
-      for (let i = 0; i < walls.length; i++) {
-        const index = (first + i) % walls.length;
-        if (index === this.wallIndex || distance(me, walls[index]) <= 5) continue;
-        let space = Infinity;
-        for (const fight of this.fights) space = Math.min(space, distance(walls[index], fight));
-        if (space > mostSpace) {
-          mostSpace = space;
-          next = index;
-        }
-      }
-      this.wallIndex = next;
-      this.wallSide = 0;
-      this.end = -this.end;
-      this.scouted = false;
-    };
-
-    // Stå delvist i dækning ved kanten, og kig frem på begge sider.
-    const cornerOfWall = () => {
-      const wall = walls[this.wallIndex];
+    const cornerOfWall = (index, end, side) => {
+      const wall = walls[index];
       const across = wall.w >= wall.d;
       const along = across ? 'x' : 'z';
       const out = across ? 'z' : 'x';
       const halfLength = (across ? wall.w : wall.d) / 2;
       const halfDepth = (across ? wall.d : wall.w) / 2;
-      if (!this.wallSide) {
+      if (!side) {
         const offset = target ? wall[out] - target[out] : me[out] - wall[out];
-        this.wallSide = offset < 0 ? -1 : 1;
+        side = offset < 0 ? -1 : 1;
       }
-      const edge = wall[along] + this.end * halfLength;
+      const edge = wall[along] + end * halfLength;
       return {
-        corner: { [along]: edge, [out]: wall[out] + this.wallSide * (halfDepth + 1.8 / 2) },
-        look: { [along]: edge, [out]: wall[out] - this.wallSide * halfDepth }
+        side, end,
+        corner: { [along]: edge, [out]: wall[out] + side * (halfDepth + 1.8 / 2) },
+        look: { [along]: edge, [out]: wall[out] - side * halfDepth }
       };
     };
 
@@ -216,33 +346,84 @@ export default {
     const leave = behind && !this.leaving;
     this.leaving = behind;
 
-    if (walls.length) {
-      if (this.wallIndex < 0 || leave || (!target && this.hadTarget) || (me.blocked && !this.wasBlocked)) {
-        nextWall();
-      }
-      let { corner, look } = cornerOfWall();
-      if (distance(me, corner) <= radius) {
-        if (target && !this.scouted) {
-          this.end = -this.end;
-          this.scouted = true;
-        } else {
-          nextWall();
+    // Vurdér begge ender af en væg. En væg kan have
+    // den ene ende i stormen, selv om den anden er inden for ringen.
+    const nextWall = () => {
+      let next = -1;
+      let spot = null;
+      let bestScore = -Infinity;
+      for (let i = 1; i <= walls.length; i++) {
+        const index = (this.wallIndex + i) % walls.length;
+        if (index === this.wallIndex || distance(me, walls[index]) <= 5) continue;
+        for (const end of [-this.end, this.end]) {
+          const option = cornerOfWall(index, end);
+          if (!safe(option.corner)) continue;
+          const score = approach && !behind ? -distance(option.corner, approach) : distanceToFight(option.corner);
+          if (score > bestScore) {
+            bestScore = score;
+            next = index;
+            spot = option;
+          }
         }
-        action.aim = look;
-        corner = cornerOfWall().corner;
       }
-      action.move = goTo(corner);
-      if (!action.aim) action.aim = corner;
+      this.wallIndex = next;
+      this.scouted = false;
+      return spot;
+    };
+
+    if (!returning && !dodge && walls.length) {
+      const changeWall = leave || approachId !== this.approachId ||
+        (avoidFight && !this.avoidingFight) || (me.blocked && !this.wasBlocked);
+      this.approachId = approachId;
+      this.avoidingFight = avoidFight;
+      let spot;
+      if (this.wallIndex >= 0 && !changeWall) {
+        spot = cornerOfWall(this.wallIndex, this.end, this.wallSide);
+      }
+      if (!spot || !safe(spot.corner)) spot = nextWall();
+      if (spot && distance(me, spot.corner) <= radius) {
+        action.aim = spot.look;
+        if (target && !this.scouted) {
+          spot = cornerOfWall(this.wallIndex, -spot.end, spot.side);
+          this.scouted = true;
+          if (!safe(spot.corner)) spot = nextWall();
+        } else {
+          spot = nextWall();
+        }
+      }
+      if (spot) {
+        this.end = spot.end;
+        this.wallSide = spot.side;
+        action.move = goTo(spot.corner);
+        if (!action.aim) action.aim = spot.corner;
+      }
     }
-    this.hadTarget = Boolean(target);
     this.wasBlocked = me.blocked;
-    if (pickup && !action.take && !behind) action.move = goTo(pickup);
+    if (dodge) action.move = dodge;
+    else if (!avoidFight && pickup && !action.take && !behind) action.move = goTo(pickup);
+
+    const blink = action.use?.id === 'blink' ? action.use : null;
+    if (returning || !action.move || !stepSafe(me, action.move)) {
+      action.move = goTo(refuge);
+      if (!target) action.aim = refuge;
+    }
+    // På vej mod næste ring må en omvej heller ikke føre ud af den nuværende.
+    if (returning && inside(me, zone) && !stepSafe(me, action.move, p => inside(p, zone))) {
+      action.move = toward(refuge);
+    } else if (!returning && !stepSafe(me, action.move)) {
+      action.move = toward(refuge);
+    }
+    if ((!returning && !stepSafe(me, action.move)) ||
+        (blink && safe(blink) && !stepSafe(blink, action.move))) {
+      // Undlad et skridt, der kan føre ud før eller efter et blink.
+      delete action.move;
+    }
 
     if (target) {
       const point = lead(target);
-      const direct = distance(target, point) <= radius;
-      action.aim = direct ? { x: target.x, z: target.z } : point;
-      action.fire = me.canFire && inLine(point, me.angle) && canSee(point);
+      action.aim = point;
+      action.fire = weapon === me.weapon && me.canFire && distance(me, point) <= guns[weapon].range &&
+        inLine(point, me.angle) && canSee(point);
       if (action.fire) this.lastShotAt = target.id;
     } else {
       this.lastShotAt = null;
