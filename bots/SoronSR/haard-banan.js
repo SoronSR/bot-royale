@@ -4,7 +4,7 @@
 const BEST = ['sniper', 'rifle', 'shotgun', 'smg', 'pistol'];
 const TOP = ['sniper', 'rifle']; // dem går den efter før alle andre våben
 const HEAL_HP = 50; // her bruger den et medkit, den har på sig
-const LOW_HP = 30;
+const LOW_HP = 30; // gælder både den selv og en modstander, den jager gennem røg
 const MEDKIT_RANGE = 20;
 const AMMO_RANGE = 10;
 const DUEL_RANGE = 5; // så tæt på må sniper, rifle og nødvendigt liv afbryde en duel
@@ -107,11 +107,6 @@ export default {
     kit.gun(0.78, 0.76, 0.32);
   },
 
-  // Ingen ønsker: spillet giver den en plads
-  drop(map) {
-    return { x: 0, z: 0 };
-  },
-
   start(me, map) {
     this.map = map;
     this.time = 0;
@@ -162,7 +157,7 @@ export default {
     this.steer(act, me, world, { ring, foes, shooters, target, low, armed, loot, detour, smoke });
     this.shoot(act, me, world, { foes, shooters, target, low, smoke });
     if (loot) this.grab(act, me, loot);
-    this.useAbilities(act, me, world, { ring, foes, shooters, target, low, loot, detour });
+    this.useAbilities(act, me, world, { ring, foes, shooters, target, low, loot, detour, smoke });
 
     // Trash talk, når den har dræbt en
     if (me.kills > this.kills) this.tauntUntil = world.time + 2;
@@ -273,7 +268,7 @@ export default {
     const foe = world.enemies.find((e) => e.id === duel.id);
     if (foe) {
       this.smoke = null;
-      this.lastSeen = { id: foe.id, x: foe.x, z: foe.z, angle: angleTo(lead(foe)), time: world.time };
+      this.lastSeen = { id: foe.id, x: foe.x, z: foe.z, hp: foe.hp, angle: angleTo(lead(foe)), time: world.time };
       return false;
     }
     // Den har lige dræbt en, så modstanderen er død og ikke i røg
@@ -281,7 +276,15 @@ export default {
     const last = this.lastSeen;
     if (!this.smoke && last?.id === duel.id && world.time - last.time < 0.2
       && angleGap(angleTo(last), me.angle) < 1.2 && !this.map.walls.some((wall) => crosses(me, last, wall))) {
-      this.smoke = { id: duel.id, angle: last.angle, until: world.time + SMOKE_TIME };
+      const way = angleTo(last);
+      this.smoke = {
+        id: duel.id,
+        angle: last.angle,
+        until: world.time + SMOKE_TIME,
+        weak: last.hp <= LOW_HP,
+        dir: { x: Math.cos(way), z: Math.sin(way) },
+        chasing: false,
+      };
     }
     const active = this.smoke?.id === duel.id && world.time < this.smoke.until;
     if (active) duel.seen = world.time;
@@ -365,9 +368,10 @@ export default {
       return;
     }
 
-    // Modstanderen er i røg: bliv i duellen, og skyd videre
+    // Modstanderen er i røg: bliv i duellen, og skyd videre. Er jagten i gang, løber den efter
     if (smoke && !detour) {
-      this.circle(act, me, world);
+      if (this.smoke.chasing) act.move = this.smoke.dir;
+      else this.circle(act, me, world);
       return;
     }
 
@@ -636,7 +640,7 @@ export default {
 
   // ---------- Evner ----------
 
-  useAbilities(act, me, world, { ring, foes, shooters, target, low, loot, detour }) {
+  useAbilities(act, me, world, { ring, foes, shooters, target, low, loot, detour, smoke }) {
     if (act.heal) return;
     // Dash først, ellers blink
     const jump = me.ready.dash ? 'dash' : me.ready.blink ? 'blink' : null;
@@ -652,6 +656,12 @@ export default {
     if (jump) {
       const shot = this.worstShot(me, world);
       if (shot && this.danger(me, shot).time < 0.5 && go(this.sidestep(me, shot))) return;
+    }
+
+    // Jag en svag modstander gennem røgen i den retning, den sidst så ham
+    if (smoke && jump && !detour && this.smoke.weak && !this.smoke.chasing && go(this.smoke.dir)) {
+      this.smoke.chasing = true;
+      return;
     }
 
     if (loot) {
