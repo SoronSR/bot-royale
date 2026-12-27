@@ -5,7 +5,7 @@ const BEST = ['sniper', 'rifle', 'rocket', 'shotgun', 'smg', 'pistol'];
 const LOW_HP = 30;
 const MEDKIT_RANGE = 20;
 const AMMO_RANGE = 10;
-const LOW_AMMO = 0.2; // del af snipermagasinet, der er tilbage
+const LOW_AMMO = 0.2; // så lille en del af magasinet er kritisk
 const STORM_WARNING = 5; // sekunder før stormen flytter sig
 
 const rank = (id) => (BEST.includes(id) ? BEST.length - BEST.indexOf(id) : 0);
@@ -122,6 +122,8 @@ export default {
     this.full = {};
     this.moveOnUntil = 0;
     this.stop = null; // punktet, den er på vej til langs stormens kant
+    this.kills = me.kills;
+    this.tauntUntil = 0;
   },
 
   think(me, world) {
@@ -146,6 +148,13 @@ export default {
     this.shoot(act, me, world, { foes, shooters, target, low });
     if (loot) this.grab(act, me, loot);
     this.useAbilities(act, me, world, { ring, foes, shooters, target, low, loot });
+
+    // Taleboblen viser våbnet i hånden, skud i magasinet, når det er kritisk, og trash talk efter et drab
+    if (me.kills > this.kills) this.tauntUntil = world.time + 2;
+    this.kills = me.kills;
+    const critical = me.ammo <= (this.full[me.weapon] ?? 0) * LOW_AMMO;
+    const status = critical ? `${me.weapon} ${me.ammo}` : me.weapon;
+    act.say = world.time < this.tauntUntil ? 'sæt dig på den' : status;
     return act;
   },
 
