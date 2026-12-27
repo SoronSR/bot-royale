@@ -10,7 +10,8 @@ const AMMO_RANGE = 10;
 const DUEL_RANGE = 5; // så tæt på må sniper, rifle og nødvendigt liv afbryde en duel
 const LOW_AMMO = 0.2; // del af snipermagasinet, der er tilbage
 const SMOKE_TIME = 2; // så længe skyder den videre gennem røg
-const CLOSE_RANGE = 10; // så tæt på bruger den pistolen i stedet for sniperen
+const CLOSE_RANGE = 10; // så tæt på bruger den et af disse i stedet for sniperen
+const CLOSE = ['smg', 'shotgun', 'pistol'];
 const STORM_WARNING = 5; // sekunder før stormen flytter sig
 
 const rank = (id) => (BEST.includes(id) ? BEST.length - BEST.indexOf(id) : 0);
@@ -553,7 +554,10 @@ export default {
     const loaded = sorted.filter((w) => w.ammo > 0);
     let weapon = (fighting && (loaded.find(reach) ?? loaded[0])) || sorted[0];
     const gap = target ? target.distance : this.duel ? distance(me, this.duel) : Infinity;
-    if (weapon?.id === 'sniper' && gap <= CLOSE_RANGE) weapon = me.weapons.find((w) => w.id === 'pistol') ?? weapon;
+    if (weapon?.id === 'sniper' && gap <= CLOSE_RANGE) {
+      const close = CLOSE.map((id) => sorted.find((w) => w.id === id)).filter(Boolean);
+      weapon = close.find((w) => w.ammo > 0) ?? close[0] ?? weapon;
+    }
 
     if (weapon && weapon.id !== me.weapon) act.weapon = weapon.id;
     else if (weapon && !me.reloading && (weapon.ammo === 0 || (!fighting && weapon.ammo < (this.full[weapon.id] ?? 0)))) {
