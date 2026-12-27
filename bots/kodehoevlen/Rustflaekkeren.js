@@ -2,8 +2,8 @@ export default {
   name: 'Rustflækkeren',
   about: 'Sur hvid kanin med blå bandana og sixpack.',
   color: '#0000ff',
-  move: 'spider',
-  abilities: ['repair', 'radar', 'dash'],
+  move: 'walker',
+  abilities: ['blink', 'dash'],
 
   design(kit) {
     const white = '#ffffff';
@@ -93,9 +93,7 @@ export default {
     this.wallSide = 0;
     this.end = -1;
     this.attacker = null;
-    this.lastUnderFire = 0;
-    this.repairUntil = 0;
-    this.radarTarget = null;
+    this.returnAngle = null;
     this.duelId = null;
     this.coverUntil = null;
     this.lastShotAt = null;
@@ -125,8 +123,8 @@ export default {
     const refuge = inside(me, zone) ? ring : zone;
 
     // Kontrollér skridtet ved fuld fart mellem to af de 16 beslutninger pr. sekund.
-    const crawlSpeed = MOVES.spider.speed;
-    const maxStep = crawlSpeed / 16;
+    const walkSpeed = MOVES.walker.speed;
+    const maxStep = walkSpeed / 16;
     const stepSafe = (from, move, test = safe) => move && test({
       x: from.x + move.x * maxStep,
       z: from.z + move.z * maxStep
@@ -160,6 +158,7 @@ export default {
     let dodge = null;
     let firstHit = Infinity;
     for (const shot of world.shots) {
+      if (returning) break;
       const dx = me.x - shot.x, dz = me.z - shot.z;
       const vx = shot.vx - me.vx, vz = shot.vz - me.vz;
       const speed = Math.hypot(vx, vz);
@@ -169,8 +168,6 @@ export default {
       const offset = (dz * vx - dx * vz) / speed;
       if (Math.abs(offset) > (shot.rocket ? 4 : radius)) continue;
 
-      this.lastUnderFire = world.time;
-      if (returning) continue;
       // Gå på tværs af skudlinjen, på den side vi er tættest på.
       const side = offset < 0 ? -1 : 1;
       const evade = { x: -side * vz / speed, z: side * vx / speed };
@@ -240,7 +237,6 @@ export default {
         this.shotAtOthers.set(sourceBot.id, world.time);
       }
     }
-    if (hit || aimedShot) this.lastUnderFire = world.time;
     if (heard.length || world.enemies.length) {
       this.fights = [...heard, ...world.enemies.map(e => ({ x: e.x, z: e.z }))];
     }
@@ -248,53 +244,6 @@ export default {
     // Et registreret træf går forud for lyd og synlig sigteretning.
     const aggressor = world.enemies.find(e => e.id === this.attacker?.id) ?? aimedShot ??
       world.enemies.find(e => inLine(me, e.angle, e) && e.distance <= this.guns[e.weapon]?.range);
-
-    // Radar giver kun positioner. Vælg den kontakt i ringen, der har
-    // længst til sin nærmeste nabo, og gem kun den observerede position.
-    const contacts = world.radar ?? [];
-    if (contacts.length) {
-      this.radarTarget = null;
-      let mostSpace = -Infinity;
-      for (const contact of contacts) {
-        if (!safe(contact)) continue;
-        let space = Infinity;
-        for (const other of contacts) {
-          if (other.id !== contact.id) space = Math.min(space, distance(contact, other));
-        }
-        if (space > mostSpace) {
-          mostSpace = space;
-          this.radarTarget = { id: contact.id, x: contact.x, z: contact.z };
-        }
-      }
-    }
-    const ping = this.radarTarget;
-    if (ping && (!safe(ping) || distance(me, ping) <= radius ||
-        world.enemies.some(e => e.id === ping.id))) this.radarTarget = null;
-
-    if (me.still <= this.lastStill) this.areaStart = { x: me.x, z: me.z };
-    this.lastStill = me.still;
-
-    // Stå kun stille bag dækning, og behold tid til at forlade de 5 meter.
-    // Ved fare fortsætter den normale bevægelse og beskydning i samme kald.
-    const repairing = world.time < this.repairUntil;
-    const remaining = repairing ? this.repairUntil - world.time : 3;
-    const exitTime = (5 + distance(me, this.areaStart)) / crawlSpeed;
-    const timeToRepair = zone.r <= 8 || me.still + remaining + exitTime < 8;
-    if ((repairing || me.ready.repair) && me.hp < 100 && timeToRepair && !returning &&
-        !world.enemies.length && world.time - this.lastUnderFire >= 1) {
-      const covered = this.fights.length
-        ? this.fights.every(source => wallBetween(me, source))
-        : walls.some(wall => Math.hypot(
-            Math.max(0, Math.abs(me.x - wall.x) - wall.w / 2),
-            Math.max(0, Math.abs(me.z - wall.z) - wall.d / 2)
-          ) <= 1.8 / 2);
-      if (covered) {
-        if (repairing) return {};
-        this.repairUntil = world.time + 3;
-        return { use: 'repair' };
-      }
-    }
-    this.repairUntil = 0;
 
     // Kun synlige fjender har en kendt sigteretning.
     const behindEnemy = (enemy, point = me) =>
@@ -373,20 +322,24 @@ export default {
     const duel = aggressor ?? (world.enemies.length === 1 ? world.enemies[0] : null);
     const lookForShooter = attack && attack.id == null && !aggressor && !target;
 
-    // Prioritér de to ønskede våben. Afbryd straks ved kontakt, skud
-    // eller storm. Et træf huskes i de samme to sekunder som ved målvalg.
-    const preferred = id => id === 'sniper' || id === 'rocket';
+    // Opsaml først SMG, derefter snigskytteriffel eller raketkaster.
+    const priority = id => id === 'smg' ? 2 : (id === 'sniper' || id === 'rocket' ? 1 : 0);
     const carried = me.weapons.filter(g => g.id !== 'pistol');
     const slotsFull = carried.length >= 2;
-    const replaceable = carried.filter(g => !preferred(g.id));
+    const spare = carried.filter(g => !priority(g.id))
+      .reduce((a, b) => !a || dps(b.id) < dps(a.id) ? b : a, null);
+    const hasRocket = carried.some(g => g.id === 'rocket');
     let pickup = null;
-    if (!returning && !attack && !world.enemies.length && !heard.length &&
-        !world.shots.length && (!slotsFull || replaceable.length)) {
+    if (!returning && !attack && !world.enemies.length && !heard.length && !world.shots.length) {
       for (const item of world.loot) {
         if (!guns[item.what] || !safe(item) || me.weapons.some(g => g.id === item.what)) continue;
-        if (preferred(item.what)) {
-          if (!pickup || !preferred(pickup.what) || item.distance < pickup.distance) pickup = item;
-        } else if (!preferred(pickup?.what) && better(item.what, pickup?.what ?? weapon, null)) {
+        // Har vi allerede to foretrukne våben, må kun en SMG erstatte raketkasteren.
+        if (slotsFull && !spare && !(item.what === 'smg' && hasRocket)) continue;
+        const rank = priority(item.what);
+        const currentRank = priority(pickup?.what);
+        if (rank !== currentRank) {
+          if (rank > currentRank) pickup = item;
+        } else if (rank ? item.distance < pickup.distance : better(item.what, pickup?.what ?? weapon, null)) {
           pickup = item;
         }
       }
@@ -398,7 +351,7 @@ export default {
     // take vælger ikke et bestemt id. Gå tættere på, hvis noget andet ligger nærmere.
     if (pickup && pickup.distance <= 1.8 && !world.loot.some(item => item.distance < pickup.distance)) {
       if (slotsFull) {
-        equip = replaceable.reduce((a, b) => dps(a.id) <= dps(b.id) ? a : b).id;
+        equip = spare?.id ?? 'rocket';
       }
       if (!slotsFull || equip === me.weapon) {
         action.take = true;
@@ -455,19 +408,31 @@ export default {
       };
     };
 
-    // Kontrollér alle syv meter, også når sigtepunktet ligger tættere på.
-    const dashMeters = 7;
-    const dashToward = point => {
-      if (!me.ready.dash || !distance(me, point)) return null;
+    // Teleportér først. Spurt er kun til dækning og forfølgelse.
+    // Blink kan afkortes, mens en spurt skal have plads til alle syv meter.
+    const blinkMeters = 9, dashMeters = 7;
+    const boostToward = (point, allowDash = false) => {
+      const length = distance(me, point);
+      if (!length) return null;
       const dir = toward(point);
-      const end = { x: me.x + dashMeters * dir.x, z: me.z + dashMeters * dir.z };
-      return safe(end) && !wallBetween(me, end) ? end : null;
+      for (const id of ['blink', 'dash']) {
+        if (!me.ready[id] || (id === 'dash' && !allowDash)) continue;
+        const meters = id === 'blink' ? Math.min(blinkMeters, length) : dashMeters;
+        const end = { id, x: me.x + meters * dir.x, z: me.z + meters * dir.z };
+        if (wallBetween(me, end)) continue;
+        if (safe(end)) return end;
+        if (returning && distance(end, refuge) < distance(me, refuge) &&
+            (!inside(me, zone) || inside(end, zone))) return end;
+      }
+      return null;
     };
 
     // Find et punkt i læ på væggens modsatte side af skytten.
     // Tæl kun direkte ruter, så tiden ikke bygger på en ukendt omvej.
     const quickCover = (enemy, seconds) => {
-      const reach = Math.max(crawlSpeed * seconds, me.ready.dash ? dashMeters : 0);
+      const reach = Math.max(walkSpeed * seconds, me.ready.blink ? blinkMeters : 0,
+        me.ready.dash ? dashMeters : 0);
+      const cos = Math.cos(me.angle), sin = Math.sin(me.angle);
       let best = null;
       for (const wall of walls) {
         for (const out of ['x', 'z']) {
@@ -489,12 +454,16 @@ export default {
           const point = { [along]: center + offset, [out]: beyond };
           const meters = distance(me, point);
           if (meters > reach || !safe(point) || !canSee(point)) continue;
-          const end = dashToward(point);
-          if (end && wallBetween(end, enemy)) return { point: end, dash: true };
-          const travel = meters / crawlSpeed;
+          const boost = boostToward(point, true);
+          if (boost && wallBetween(boost, enemy)) return { point: boost, boost };
+          // Gang er langsommere sidelæns (4 m/s) end fremad.
+          const dx = point.x - me.x, dz = point.z - me.z;
+          const forward = dx * cos + dz * sin;
+          const sideways = dz * cos - dx * sin;
+          const travel = Math.hypot(forward / walkSpeed, sideways / 4);
           if (travel > seconds) continue;
           seconds = travel;
-          best = { point, dash: false };
+          best = { point, boost: null };
         }
       }
       return best;
@@ -502,6 +471,8 @@ export default {
 
     // Hold fremdrift ud af området under bevægelse og beskydning.
     // Sammenhold den tilbagelagte afstand med reglen om 5 m på 8 s.
+    if (me.still <= this.lastStill) this.areaStart = { x: me.x, z: me.z };
+    this.lastStill = me.still;
     const behind = world.zone.r > 8 && distance(me, this.areaStart) <= 5 * me.still / 8 && me.still > 0;
     const leave = behind && !this.leaving;
     this.leaving = behind;
@@ -581,19 +552,6 @@ export default {
       action.aim = pickup;
     }
 
-    // Scan, når vi leder efter en duel. Et radarsvar bruges til at
-    // bevæge og vende sig, aldrig som skudmål gennem en væg.
-    if (!returning && !dodge && !pickup && !lookForShooter && !world.enemies.length) {
-      if (me.ready.radar && !contacts.length) {
-        action.use = 'radar';
-        this.radarTarget = null;
-      }
-      if (this.radarTarget && !behind && !avoidFight) {
-        action.move = goTo(this.radarTarget);
-        action.aim = this.radarTarget;
-      }
-    }
-
     if (returning || !action.move || !stepSafe(me, action.move)) {
       action.move = goTo(refuge);
       if (!target) action.aim = refuge;
@@ -608,17 +566,34 @@ export default {
       delete action.move;
     }
 
-    // Spurt i dækning eller efter en fjende, hvis bevægelse snart
-    // skjuler den bag en væg. Bevar sigtet og skyd under spurten.
-    let dash = cover?.dash ? cover.point : null;
+    // Undvig skud, kom ud af stormen og nå dækning uden at opgive et frit skud.
+    let boost = cover?.boost;
     const chase = target ?? duel;
-    if (!cover && chase && !returning && !dodge && !mustLeave && me.ready.dash &&
-        (chase.vx || chase.vz) && wallBetween(me, lead(chase))) {
-      const end = dashToward(chase);
-      if (end && distance(end, chase) < chase.distance && !wallBetween(end, chase)) dash = end;
+    if (returning || dodge || chase || lookForShooter || pickup) this.returnAngle = null;
+    if (returning) {
+      boost = boostToward(refuge);
+    } else if (dodge) {
+      boost = boostToward({ x: me.x + dodge.x * blinkMeters, z: me.z + dodge.z * blinkMeters });
+    } else if (!cover && chase && !mustLeave && (chase.vx || chase.vz) &&
+               wallBetween(me, lead(chase))) {
+      // Indhent en fjende, der er på vej bag en væg.
+      const end = boostToward(chase, true);
+      if (end && distance(end, chase) < chase.distance && !wallBetween(end, chase)) boost = end;
+    } else if (me.ready.blink && !chase && !lookForShooter && !pickup) {
+      // Skift retning frem og tilbage mellem kampene. Hold afstand til kendte kampe.
+      const angle = this.returnAngle ?? random(0, 2 * Math.PI);
+      const meters = random(1, 5);
+      const dx = meters * Math.cos(angle), dz = meters * Math.sin(angle);
+      const before = distanceToFight(me);
+      boost = boostToward({ x: me.x + dx, z: me.z + dz });
+      if (avoidFight && boost && distanceToFight(boost) < before) {
+        boost = boostToward({ x: me.x - dx, z: me.z - dz });
+        if (boost && distanceToFight(boost) < before) boost = null;
+      }
+      this.returnAngle = boost && this.returnAngle === null ? angleTo(boost) + Math.PI : null;
     }
-    if (dash) {
-      action.use = { id: 'dash', x: dash.x, z: dash.z };
+    if (boost) {
+      action.use = boost;
       delete action.move;
     }
 
