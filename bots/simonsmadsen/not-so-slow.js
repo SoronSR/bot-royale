@@ -9,6 +9,7 @@ const KEEP_AWAY = 50; // så langt fra modstandere holder han sig, når han har 
 const JIGGLE = 0.5; // meter frem og tilbage, mens han skyder
 const SECTOR = Math.PI / 4; // så langt til hver side tæller en modstander med i en flugtretning
 const AHEAD = 1.5; // sekunder, han ser fremad, før han kigger sig omkring igen
+const CLOSE = 15; // så tæt på løber eller kæmper han, når han har en sniper
 const MAGNET = 12; // så langt rækker magneten
 const NEAR = 15; // en sniper så tæt på kører han direkte efter
 const DANGER = 15; // så tæt på en modstander kører han ikke efter liv
@@ -73,7 +74,7 @@ function coverFrom(enemy, me, world, map) {
 }
 
 // Kig frem fra en væg, skyd, og kør tilbage. Giver false, når han skal køre videre.
-function peekFromWall(bot, me, world, todo, skate, shoot) {
+function peekFromWall(bot, me, world, todo, skate, shoot, dance) {
   const map = bot.map;
   // Man må ikke blive samme sted i mere end 8 sekunder
   if (me.still > 7) {
@@ -100,7 +101,7 @@ function peekFromWall(bot, me, world, todo, skate, shoot) {
   const enemy = world.enemies[0];
   if (enemy) {
     if (shoot(enemy)) peek.out = false;
-    todo.move = enemy.distance > WEAPONS[me.weapon].range ? goTo(enemy) : { x: 0, z: 0 };
+    todo.move = enemy.distance > WEAPONS[me.weapon].range ? goTo(enemy) : dance(enemy);
     return true;
   }
 
@@ -191,6 +192,8 @@ export default {
     this.neededLife = false;
     this.skip = {}; // ting, han ikke kunne få fat i
     this.hp = me.hp;
+    this.slowSince = null; // hvornår han gik i stå under en flugt
+    this.stuckUntil = 0; // så længe prøver han ikke at løbe igen
     this.lock = null; // den modstander, han er låst på med sin riffel
     this.fleeing = false; // stikker af, fordi han har mistet liv
     this.turnedFrom = { x: me.x, z: me.z }; // hvor han sidst skiftede side
@@ -365,7 +368,10 @@ export default {
       const gap = distance(me, enemy);
       const sideways = around(enemy, this.side);
       if (keepAway && gap > WEAPONS.sniper.range) return goTo(enemy);
-      const ways = keepAway && gap < KEEP_AWAY ? [mix(away(enemy), hard(sideways)), away(enemy)] : [];
+      // Når han bakker, er det vigtigst at komme væk. Siden er kun for at være svær at ramme.
+      const back = hard(away(enemy));
+      const ways =
+        keepAway && gap < KEEP_AWAY ? [mix(back, sideways), away(enemy), mix(back, around(enemy, -this.side))] : [];
       ways.push(sideways, around(enemy, -this.side));
       // Ikke ud i stormen, ud til kanten eller hen til en anden modstander
       const open = (way) => {
@@ -388,13 +394,24 @@ export default {
       todo.aim = { x: me.x + Math.cos(angle) * 5, z: me.z + Math.sin(angle) * 5 };
     };
 
-    const attack = (enemy) => {
+    // Helt tæt på: et våben, der er klar nu, så han ikke står og venter på at lade sniperen
+    const closeGun = (enemy) => {
+      const ready = me.weapons.filter((w) => w.ammo > 0 && WEAPONS[w.id].range >= enemy.distance);
+      const best =
+        ready.find((w) => w.id === me.weapon && w.id !== 'sniper' && w.id !== 'pistol') ||
+        ready.find((w) => w.id !== 'sniper' && w.id !== 'pistol') ||
+        ready.find((w) => w.id === 'sniper') ||
+        ready[0];
+      return best && best.id;
+    };
+
+    const attack = (enemy, keepAway = armed) => {
       this.cover = null;
       this.fleeing = false;
       this.hop = null;
       this.peek = null;
-      shoot(enemy);
-      todo.move = dance(enemy);
+      shoot(enemy, enemy.distance < CLOSE ? closeGun(enemy) : undefined);
+      todo.move = dance(enemy, keepAway);
     };
 
     // Skyd, mens han kører videre, og sving fra side til side imens
@@ -565,7 +582,20 @@ export default {
     // Har han mistet liv, stikker han af med det samme. Under 40 HP kaster han også røg.
     const smoke = me.hp < SMOKE_HP && me.ready.smoke;
     const reached = this.cover && distance(me, this.cover) < 1.5;
-    if ((hurt && !this.fleeing) || smoke || (this.fleeing && reached && world.enemies.length)) {
+    // Har han en sniper, og er en modstander helt tæt på, løber han også. Kan han ikke komme væk, kæmper han.
+    const close = armed && world.enemies[0] && world.enemies[0].distance < CLOSE;
+
+    // Går han i stå under flugten, opgiver han den og kæmper i stedet.
+    if (!this.fleeing || Math.hypot(me.vx, me.vz) > 1) this.slowSince = null;
+    else if (this.slowSince === null) this.slowSince = world.time;
+    else if (world.time - this.slowSince > 0.5) {
+      this.fleeing = false;
+      this.cover = null;
+      this.slowSince = null;
+      this.stuckUntil = world.time + 2;
+    }
+    const canRun = world.time >= this.stuckUntil;
+    if (((hurt || close) && !this.fleeing && canRun) || smoke || (this.fleeing && reached && world.enemies.length)) {
       const spot = bestCover();
       if (spot) {
         runTo(spot);
@@ -577,6 +607,11 @@ export default {
       if (me.medkits > 0 && me.hp < LOW_HP) todo.heal = true;
       hunt(null);
       if (smoke) todo.use = 'smoke';
+      return todo;
+    }
+
+    if (close) {
+      attack(world.enemies[0], false);
       return todo;
     }
 
@@ -605,7 +640,7 @@ export default {
       const life = this.medkit || this.sniper;
       if (life) this.peek = null;
       // Hele banen rundt uden at finde noget: find en modstander og en væg
-      else if (lapped && this.seen && peekFromWall(this, me, world, todo, skate, shoot)) return todo;
+      else if (lapped && this.seen && peekFromWall(this, me, world, todo, skate, shoot, dance)) return todo;
       hunt(life);
       // Han skyder også på vej efter liv, men ikke når han flygter om bag en væg
       if (world.enemies[0] && !this.cover) shootOnTheMove(world.enemies[0]);
