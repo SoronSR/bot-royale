@@ -3,7 +3,7 @@ export default {
   about: 'En rusten dåse tun med blåt mærkat.',
   color: '#0000ff',
   move: 'wheels',
-  abilities: ['blink', 'dash'],
+  abilities: ['blink', 'dash', 'magnet'],
 
   design(kit) {
     const steel = { color: '#b5aca0', metal: 0.72, rough: 0.36 };
@@ -387,7 +387,7 @@ export default {
 
     // Inden for 1,8 m kan vi tage udstyret nu. Inden for 5 m ser vi det
     // hele vejen rundt. Begge afstande er fra BOTS.md.
-    const pickupRange = 1.8, nearRange = 5;
+    const pickupRange = 1.8, nearRange = 5, magnetRange = 12;
     const priority = id => id === 'smg' ? 2 : (id === 'sniper' || id === 'rocket' ? 1 : 0);
     const carried = me.weapons.filter(g => g.id !== 'pistol');
     const slotsFull = carried.length >= 2;
@@ -412,6 +412,7 @@ export default {
     }
 
     let pickup = null;
+    let pullLoot = false;
     const nearby = [];
     for (const item of world.loot) {
       const medkit = item.what === 'medkit';
@@ -422,8 +423,6 @@ export default {
       // Vi skal stadig helt ind på 1,8 m, før spillet kan samle dem op.
       if (medkit && underFire && item.distance >= 2) continue;
       const seekKit = medkit && (item.distance < 2 || (!underFire && !search && !duel));
-      if (!quiet && !seekKit && item.distance > nearRange) continue;
-
       // Førstehjælp optager ingen våbenplads.
       if (!medkit && slotsFull) {
         if (carried.some(g => g.id === item.what)) continue;
@@ -434,6 +433,12 @@ export default {
           continue;
         }
       }
+      // Magneten kan hente brugbart udstyr uden at vi skal køre efter det.
+      // Brug stadig almindelig opsamling, når det ligger inden for 1,8 m.
+      if (me.ready.magnet && item.distance > pickupRange && item.distance <= magnetRange) {
+        pullLoot = true;
+      }
+      if (!quiet && !seekKit && item.distance > nearRange) continue;
       if (!quiet && !seekKit && item.distance > pickupRange) nearby.push(item);
       else if (preferPickup(item, pickup)) pickup = item;
     }
@@ -744,7 +749,7 @@ export default {
       // Indhent en fjende, der er på vej bag en væg.
       const end = boostToward(chase, true);
       if (end && distance(end, chase) < chase.distance && !wallBetween(end, chase)) boost = end;
-    } else if (me.ready.blink && !chase && !search && !lookForShooter && !collecting && !action.heal) {
+    } else if (me.ready.blink && !chase && !search && !lookForShooter && !collecting && !pullLoot && !action.heal) {
       // Skift retning frem og tilbage mellem kampene. Hold afstand til kendte kampe.
       const angle = this.returnAngle ?? random(0, 2 * Math.PI);
       const meters = random(1, 5);
@@ -760,6 +765,8 @@ export default {
     if (boost) {
       action.use = boost;
       delete action.move;
+    } else if (pullLoot) {
+      action.use = 'magnet';
     }
 
     if (target) {
