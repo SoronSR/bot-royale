@@ -1,12 +1,18 @@
 // Bobsvin: en øl i en grøn dåse, som skyder den fjende, den ser.
-// Den samler våben og ammunition op, går væk fra stormen og drejer rundt for at finde fjender.
+// Den samler våben, ammunition og førstehjælp op, holder sig i den sikre zone og drejer rundt for at finde fjender.
+// I kamp svæver den uforudsigeligt sidelæns. Dash og Blink skiftes, så en af dem så vidt muligt altid er klar.
+const LOW = 50; // ved så mange HP bruger den førstehjælp
+const BEST = ['sniper', 'smg']; // de våben, den helst vil have
+const NEAR = 6; // tættere på end det tager den maskinpistolen
+const FAR = 8; // længere væk end det tager den snigskytteriflen
+
 export default {
   name: 'Bobsvin',
   about: 'En øl i en grøn dåse',
   color: '#1f9d3a',
 
-  move: 'walker',
-  abilities: [],
+  move: 'hover',
+  abilities: ['magnet', 'dash', 'blink'],
 
   // En grøn dåse
   design(kit) {
@@ -21,14 +27,9 @@ export default {
     this.way = me.angle;
     this.turned = 0; // hvornår den sidst valgte en ny retning
     this.skip = []; // ting, den ikke kunne få fat i
-    this.spot = this.randomSpot({ x: 0, z: 0, r: map.size });
-  },
-
-  // Et tilfældigt sted i en ring
-  randomSpot(ring) {
-    const angle = random(-Math.PI, Math.PI);
-    const far = random(0, ring.r);
-    return { x: ring.x + Math.cos(angle) * far, z: ring.z + Math.sin(angle) * far };
+    this.side = random(0, 1) < 0.5 ? 1 : -1; // vejen rundt om fjenden
+    this.flip = 0; // hvornår den skifter side igen
+    this.near = false; // er fjenden tæt på?
   },
 
   think(me, world) {
@@ -47,22 +48,103 @@ export default {
       out.move = goTo(ring);
       this.way = angleTo(ring);
     } else if (enemy) {
-      // Et tilfældigt sted hen, mens den skyder
-      if (stuck || distance(me, this.spot) < 2 || distance(this.spot, ring) > ring.r) this.spot = this.randomSpot(ring);
-      out.move = goTo(this.spot);
+      out.move = this.sideways(me, world, enemy);
     } else {
       this.search(me, world, ring, stuck, out);
     }
+
+    // Førstehjælp går forud for at skyde
+    const heal = me.healing || (me.hp <= LOW && me.medkits > 0);
+    if (heal) {
+      out.heal = true;
+      delete out.fire;
+      delete out.reload;
+      delete out.weapon;
+    }
+
+    const use = this.ability(me, world, enemy, ring, heal);
+    if (use) out.use = use;
     return out;
   },
 
-  // Sigter der, hvor fjenden er på vej hen. Når våbnet ikke så langt, skifter den til et, der gør
+  // Sidelæns rundt om fjenden. Den skifter side på tilfældige tidspunkter, men ikke når den har været for længe samme sted
+  sideways(me, world, enemy) {
+    if (world.time > this.flip && (me.blocked || me.still < 3)) {
+      this.side = -this.side;
+      this.flip = world.time + random(0.4, 1.6);
+    }
+    return around(enemy, this.side);
+  },
+
+  // Vælger højst én evne ad gangen, og kun når den er klar
+  ability(me, world, enemy, ring, heal) {
+    const to = (id, dir, far) => ({ id, x: me.x + dir.x * far, z: me.z + dir.z * far });
+    const shot = world.shots.find((q) => this.hitsMe(me, q));
+
+    // Undvig skuddet med Dash. Er Dash ikke klar, slipper den væk fra fjenden med Blink
+    if (shot && me.ready.dash) return to('dash', this.dodge(me, shot, ring), 7);
+    if (shot && me.ready.blink) {
+      const dir = enemy ? away(enemy) : this.dodge(me, shot, ring);
+      const spot = to('blink', dir, 9);
+      return distance(spot, ring) <= ring.r ? spot : to('blink', this.dodge(me, shot, ring), 9);
+    }
+
+    // Dash ud af stormen, men kun når Blink er klar, så der stadig er en flugtmulighed
+    if (distance(me, world.zone) > world.zone.r && me.ready.dash && me.ready.blink) return to('dash', goTo(ring), 7);
+
+    if (heal) return null;
+
+    // Ser den en fjende, flytter den sig væk med Blink, men kun når Dash er klar, så der stadig er en flugtmulighed
+    if (enemy && me.ready.blink && me.ready.dash) {
+      const spot = to('blink', away(enemy), 9);
+      if (distance(spot, ring) <= ring.r) return spot;
+    }
+
+    // Magnet, når der er noget brugbart inden for 12 meter
+    if (me.ready.magnet && world.loot.some((l) => l.distance <= 12 && this.useful(me, l))) return 'magnet';
+    return null;
+  },
+
+  // Er skuddet på vej mod botten? En raket skal bare ramme tæt på
+  hitsMe(me, q) {
+    const speed = Math.hypot(q.vx, q.vz) || 1;
+    const dx = me.x - q.x;
+    const dz = me.z - q.z;
+    const ahead = (dx * q.vx + dz * q.vz) / speed;
+    const beside = Math.abs(dx * q.vz - dz * q.vx) / speed;
+    return ahead > 0 && beside < (q.rocket ? WEAPONS.rocket.blast : RULES.radius + 0.3);
+  },
+
+  // På tværs af skuddet, til den side, der er tættest på midten af ringen
+  dodge(me, q, ring) {
+    const speed = Math.hypot(q.vx, q.vz) || 1;
+    const x = -q.vz / speed;
+    const z = q.vx / speed;
+    const side = x * (ring.x - me.x) + z * (ring.z - me.z) < 0 ? -1 : 1;
+    return { x: x * side, z: z * side };
+  },
+
+  // Ammunition, førstehjælp, den har plads til, og våben, den mangler. Et af de bedste må tage et andets plads
+  useful(me, l) {
+    if (l.what === 'ammo') return true;
+    if (l.what === 'medkit') return me.medkits < RULES.medkit.max;
+    if (me.weapons.some((w) => w.id === l.what)) return false;
+    const carried = me.weapons.filter((w) => w.id !== 'pistol');
+    return carried.length < 2 || (BEST.includes(l.what) && carried.some((w) => !BEST.includes(w.id)));
+  },
+
+  // Sigter der, hvor fjenden er på vej hen, og vælger våben efter afstanden
   shoot(me, enemy, out) {
     const point = lead(enemy);
     const reaches = (w) => WEAPONS[w.id].range >= enemy.distance;
     const loaded = me.weapons.filter((w) => w.ammo > 0 || w.reserve !== 0);
     const now = loaded.find((w) => w.id === me.weapon);
-    const gun = now && reaches(now) ? now : loaded.find(reaches) || now || loaded[0];
+    // Mellem 6 og 8 meter beholder den sit valg, så den ikke skifter frem og tilbage
+    if (enemy.distance < NEAR) this.near = true;
+    if (enemy.distance > FAR) this.near = false;
+    const wish = this.near ? ['smg', 'sniper'] : ['sniper', 'smg'];
+    const best = wish.map((id) => loaded.find((w) => w.id === id)).find((w) => w && reaches(w));
+    const gun = best || (now && reaches(now) ? now : loaded.find(reaches) || now || loaded[0]);
 
     out.aim = point;
     if (!gun) return;
@@ -71,17 +153,20 @@ export default {
     else out.fire = reaches(gun) && Math.abs(turnTo(angleTo(point))) < 0.1;
   },
 
-  // Henter det nærmeste våben, til den har to ud over pistolen, og ammunition. Ellers går den bare afsted
+  // Henter det, den kan bruge, inde i ringen: førstehjælp først ved lav HP, så de bedste våben, så det nærmeste.
+  // Ellers går den bare afsted
   search(me, world, ring, stuck, out) {
-    const full = me.weapons.filter((w) => w.id !== 'pistol').length >= 2;
-    const wanted = world.loot.filter((l) =>
-      !this.skip.includes(l.id) && distance(l, ring) <= ring.r &&
-      (l.what === 'ammo' || (l.what !== 'medkit' && !full && !me.weapons.some((w) => w.id === l.what))));
-    const target = wanted.sort((a, b) => a.distance - b.distance)[0];
+    const wanted = world.loot.filter((l) => !this.skip.includes(l.id) && distance(l, ring) <= ring.r && this.useful(me, l));
+    const rank = (l) => (l.what === 'medkit' && me.hp <= LOW ? 0 : BEST.includes(l.what) ? 1 : 2);
+    const target = wanted.sort((a, b) => rank(a) - rank(b) || a.distance - b.distance)[0];
 
     if (target && !stuck) {
       out.move = goTo(target);
       if (target.distance < 1.8) out.take = true;
+      // Er der fyldt op, holder den det våben, den helst vil af med
+      const carried = me.weapons.filter((w) => w.id !== 'pistol');
+      const swap = BEST.includes(target.what) && carried.length >= 2 && carried.find((w) => !BEST.includes(w.id));
+      if (swap && me.weapon !== swap.id) out.weapon = swap.id;
       return;
     }
     if (target) this.skip.push(target.id);
