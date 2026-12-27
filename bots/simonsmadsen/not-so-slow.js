@@ -9,6 +9,7 @@ const KEEP_AWAY = 50; // så langt fra modstandere holder han sig, når han har 
 const JIGGLE = 1; // meter frem og tilbage, mens han skyder
 const SECTOR = Math.PI / 4; // så langt til hver side tæller en modstander med i en flugtretning
 const AHEAD = 1.5; // sekunder, han ser fremad, før han kigger sig omkring igen
+const NEAR = 15; // en sniper så tæt på kører han direkte efter
 const DANGER = 15; // så tæt på en modstander kører han ikke efter liv
 const LAP_POINTS = 8; // punkter på en omgang rundt på banen
 
@@ -179,6 +180,7 @@ export default {
     this.seen = null; // hvor den nærmeste modstander er
     this.medkit = null; // hvor han sidst så førstehjælp
     this.sniper = null; // hvor han sidst så en sniper
+    this.weapon = null; // hvor han sidst så et andet våben, han mangler
     this.known = {}; // hvor alle modstandere sidst var, set eller fundet med radar
     this.cover = null; // stedet bag en væg, han er på vej til
     this.lapWay = 1; // hvilken vej han kører rundt på banen
@@ -237,9 +239,18 @@ export default {
 
     // Står han fast ved en ting, så glem den
     if (me.still > 7) for (const l of loot) if (l.distance < 5) this.skip[l.id] = true;
-    const kit = loot.find((l) => l.what === 'medkit' && !this.skip[l.id]);
-    if (kit) this.medkit = { x: kit.x, z: kit.z };
-    else if (this.medkit && (distance(me, this.medkit) < REACH || me.still > 7)) this.medkit = null;
+    // Hold fast i det samme mål, til han har det, eller det er væk. Han skifter kun,
+    // hvis der dukker et op, som er mere end dobbelt så tæt på.
+    const keepTarget = (old, matches) => {
+      const found = loot.filter((l) => matches(l) && !this.skip[l.id]).sort((a, b) => a.distance - b.distance)[0];
+      if (old) {
+        const gone = distance(me, old) < 4 && canSee(old) && !loot.some((l) => matches(l) && distance(l, old) < 1);
+        if (gone || distance(me, old) < 0.5 || me.still > 7) old = null;
+      }
+      if (found && (!old || found.distance * 2 < distance(me, old))) return { x: found.x, z: found.z };
+      return old;
+    };
+    this.medkit = keepTarget(this.medkit, (l) => l.what === 'medkit');
 
     // Kør mod et punkt med næsen forrest, for det er hurtigst
     const skate = (point) => {
@@ -270,16 +281,13 @@ export default {
     // Saml op, hvad han kører forbi. Han kan bære to våben ud over pistolen.
     const room = me.weapons.length < 3;
     const owns = (what) => me.weapons.some((w) => w.id === what);
-    const sniper = loot.find((l) => l.what === 'sniper' && !this.skip[l.id]);
     // En sniper uden skud tæller ikke. Så skal han finde en ny.
     const armed = me.weapons.some((w) => w.id === 'sniper' && w.ammo + w.reserve > 0);
-    if (armed) this.sniper = null;
-    else if (sniper) this.sniper = { x: sniper.x, z: sniper.z };
-    else if (this.sniper && distance(me, this.sniper) < REACH) this.sniper = null;
-    // Kan han ikke få fat i den, så glem den
-    if (this.sniper && me.still > 7) this.sniper = null;
+    this.sniper = armed ? null : keepTarget(this.sniper, (l) => l.what === 'sniper');
 
     const wanted = (l) => (l.what === 'sniper' && !armed) || l.what === 'medkit' || l.what === 'ammo' || (room && !owns(l.what));
+    this.weapon = keepTarget(this.weapon, (l) => l.what !== 'medkit' && l.what !== 'ammo' && wanted(l));
+    if (this.weapon && !room) this.weapon = null;
     if (loot.some((l) => wanted(l) && l.distance < REACH)) todo.take = true;
 
     // Skyd på en fjende, der er inden for våbnets rækkevidde. Giver true, når han skyder.
@@ -453,6 +461,8 @@ export default {
           .map((wall) => beside(wall, goal))
           .filter((p) => isSafe(p, world, map) && !inTheWay(p))
           .filter((p) => distance(me, p) > 1.5 && distance(p, goal) + 3 < distance(me, goal))
+          // Højst en lille omvej, så han ikke flakker rundt
+          .filter((p) => distance(me, p) + distance(p, goal) < distance(me, goal) * 1.2)
           .sort((a, b) => distance(me, a) - distance(me, b))[0];
         this.hop = { goal, spot: spot || goal, since: world.time };
       }
@@ -461,7 +471,18 @@ export default {
     };
 
     // Led efter noget langs væggene. Er en modstander i vejen, så om bag en væg.
+    const sniperNear = this.sniper && distance(me, this.sniper) < NEAR;
     const hunt = (found) => {
+      // En sniper tæt på: direkte derhen, uden om vægge og uden at vige for modstandere
+      if (sniperNear && !this.fleeing) {
+        this.cover = null;
+        this.hop = null;
+        skate(this.sniper);
+        speedUp(this.sniper);
+        // Langsommere det sidste stykke, så han ikke skrider forbi
+        if (distance(me, this.sniper) < 3) todo.move = { x: todo.move.x / 2, z: todo.move.z / 2 };
+        return;
+      }
       if (this.cover) {
         if (distance(me, this.cover) < 1.5 || world.time - this.coverSince > 5) {
           // Videre den anden vej rundt, væk fra modstanderen
@@ -526,16 +547,18 @@ export default {
 
     // Under 60 HP, eller lige efter et drab: find liv
     if (me.hp < LOW_HP || this.recover) {
-      if (me.medkits > 0 || this.cover) {
+      // En sniper tæt på tager han med, også når han mangler liv
+      if (me.medkits > 0 || this.cover || sniperNear) {
         if (me.medkits > 0) todo.heal = true;
-        hunt(null);
-        if (!this.cover) lookAround(todo.aim);
+        hunt(me.medkits > 0 ? this.sniper : this.medkit);
+        if (!this.cover && !sniperNear) lookAround(todo.aim);
         return todo;
       }
-      if (this.medkit) this.peek = null;
+      const life = this.medkit || this.sniper;
+      if (life) this.peek = null;
       // Hele banen rundt uden at finde noget: find en modstander og en væg
       else if (lapped && this.seen && peekFromWall(this, me, world, todo, skate, shoot)) return todo;
-      hunt(this.medkit);
+      hunt(life);
       // Han skyder også på vej efter liv, men ikke når han flygter om bag en væg
       if (world.enemies[0] && !this.cover) shootOnTheMove(world.enemies[0]);
       else if (!this.cover) lookAround(todo.aim);
@@ -566,8 +589,8 @@ export default {
 
     // Ellers langs væggene efter en sniper, så liv, så et andet våben.
     // Han skyder på dem, han møder, men bliver ved med at køre.
-    const other = loot.find((l) => l.what !== 'medkit' && l.what !== 'ammo' && wanted(l) && !this.skip[l.id]);
-    hunt(this.sniper || this.medkit || (other ? { x: other.x, z: other.z } : null));
+    hunt(this.sniper || this.medkit || this.weapon);
+    if (sniperNear) return todo;
     if (enemy) shootOnTheMove(enemy);
     else if (!this.cover) lookAround(todo.aim);
     return todo;
