@@ -6,7 +6,7 @@ const SMOKE_HP = 40; // under det her kaster han røg og flygter
 const WEAK_HP = 30; // en modstander under det her angriber han med det samme
 const REACH = 1.8; // så tæt på skal man være for at samle op
 const KEEP_AWAY = 50; // så langt fra modstandere holder han sig, når han har en sniper
-const JIGGLE = 1; // meter frem og tilbage, mens han skyder
+const JIGGLE = 0.5; // meter frem og tilbage, mens han skyder
 const SECTOR = Math.PI / 4; // så langt til hver side tæller en modstander med i en flugtretning
 const AHEAD = 1.5; // sekunder, han ser fremad, før han kigger sig omkring igen
 const NEAR = 15; // en sniper så tæt på kører han direkte efter
@@ -329,11 +329,14 @@ export default {
     const inTheWay = (point) =>
       dangers.find((e) => distanceToPath(e, me, point) < Math.min(DANGER, distance(me, e) - 0.5));
 
-    // 1 meter frem og tilbage på tværs af modstanderen, så han er svær at ramme. Har han været
+    // En halv meter frem og tilbage på tværs af modstanderen, så han er svær at ramme. Har han været
     // for længe det samme sted, bliver han ved til samme side, for ellers koster det liv.
     const jiggle = (enemy) => {
       const across = around(enemy, 1);
-      const moved = Math.abs((me.x - this.turnedFrom.x) * across.x + (me.z - this.turnedFrom.z) * across.z);
+      const moved =
+        ((me.x - this.turnedFrom.x) * across.x + (me.z - this.turnedFrom.z) * across.z) * this.side;
+      // Hjulene skrider, når han vender. Mål først den halve meter fra det sted, hvor han er vendt helt om.
+      if (moved < 0) this.turnedFrom = { x: me.x, z: me.z };
       if ((me.still < 6 && moved >= JIGGLE) || (me.blocked && !this.wasBlocked)) {
         this.side = -this.side;
         this.turnedFrom = { x: me.x, z: me.z };
@@ -346,12 +349,14 @@ export default {
     };
 
     // Frem og tilbage foran modstanderen. Med sniper bakker han, til der er 50 meter.
+    // Siden tæller dobbelt, så han sætter hårdt af, også når han samtidig skal et andet sted hen.
+    const hard = (way) => ({ x: way.x * 2, z: way.z * 2 });
     const dance = (enemy) => {
       jiggle(enemy);
       const gap = distance(me, enemy);
       const sideways = around(enemy, this.side);
       if (armed && gap > WEAPONS.sniper.range) return goTo(enemy);
-      const ways = armed && gap < KEEP_AWAY ? [mix(away(enemy), sideways), away(enemy)] : [];
+      const ways = armed && gap < KEEP_AWAY ? [mix(away(enemy), hard(sideways)), away(enemy)] : [];
       ways.push(sideways, around(enemy, -this.side));
       // Ikke ud i stormen, ud til kanten eller hen til en anden modstander
       const open = (way) => {
@@ -388,7 +393,7 @@ export default {
       shoot(enemy);
       if (!canSee(enemy) || enemy.distance > WEAPONS[me.weapon].range) return;
       jiggle(enemy);
-      todo.move = mix(todo.move, around(enemy, this.side));
+      todo.move = mix(todo.move, hard(around(enemy, this.side)));
     };
 
     // En modstander under 30 HP, som et af hans våben kan nå
