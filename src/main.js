@@ -11,6 +11,7 @@ import { Net } from './net/client.js';
 import { Drive } from './ui/drive.js';
 import { el, esc, keep, draw } from './ui/dom.js';
 import { icon } from './ui/icons.js';
+import { addWin, drawPast } from './ui/past.js';
 import { MOVES, ABILITIES, WEAPONS, RULES, LIMITS } from './rules.js';
 import { MAPS } from './sim/map.js';
 const $ = (s, p = document) => p.querySelector(s),
@@ -37,11 +38,12 @@ let me = 0,
 
 // ---------------------------------------------------------------- skærme
 const home = el(
-    `<main class="home panel"><h1>${TITLE}</h1><p class="lead">Slip din egen bot ned på banen. Den sidste, der står, vinder.</p>
+    `<main class="home panel"><h1>${TITLE}</h1><p class="ver">Version ${__VERSION__}${__PUBLISHED__ && `, udgivet ${__PUBLISHED__}`}</p><p class="lead">Slip din egen bot ned på banen. Den sidste, der står, vinder.</p>
     <label>Dit navn<input class="who" maxlength="16" autocomplete="off" spellcheck="false"></label>
     <h2>Servere på dette WiFi</h2><div class="rooms"></div>
     <form class="make"><input class="rn" maxlength="24" placeholder="Navn på ny server" aria-label="Navn på ny server" autocomplete="off"><button class="go">Lav en server</button></form>
-    <p class="addr"></p></main>`,
+    <p class="addr"></p>
+    <aside class="past" aria-label="Historik"></aside></main>`,
     ui,
   ),
   left = el('<section class="mine panel"></section>', ui),
@@ -68,6 +70,7 @@ const go = (s) => {
   stage.lock = false;
   stage.shift = 0;
   if (s === 'home') {
+    drawPast($('.past', home));
     stage.scene = stage.arena;
     stage.idle = true;
     stage.shift = narrow ? 0 : -innerWidth * 0.17;
@@ -374,7 +377,11 @@ const end = ({ L, round, goal, won, last, champ }) => {
     b = first.length === 1 ? show.bots[first[0].id] : null,
     c = show.bots[champ],
     many = goal > 1 || round > 1;
-  if (last) result = !c ? 'Sidste kamp endte uafgjort.' : many ? `${c.spec.name} vandt sidste kamp med ${won[champ]} ${won[champ] === 1 ? 'vunden runde' : 'vundne runder'}.` : `${c.spec.name} vandt sidste kamp med ${L[0].kills} drab.`;
+  if (last) {
+    result = !c ? 'Sidste kamp endte uafgjort.' : many ? `${c.spec.name} vandt sidste kamp med ${won[champ]} ${won[champ] === 1 ? 'vunden runde' : 'vundne runder'}.` : `${c.spec.name} vandt sidste kamp med ${L[0].kills} drab.`;
+    const how = !c ? 'De sidste faldt samtidig' : many ? `${won[champ]} ${won[champ] === 1 ? 'runde' : 'runder'}` : `${L[0].kills} drab`;
+    addWin({ name: c?.spec.name, color: c?.spec.color, who: c && lob?.seats.find((q) => q.key === c.key)?.who, how });
+  }
   const finish = () => {
     $('.replay', live)?.remove();
     if (!here()) return;
