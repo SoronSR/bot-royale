@@ -1,0 +1,558 @@
+// Hård Banan: en banan i pyjamas. Idé, design og taktik er SoronSR's egne.
+
+// Våben fra bedst til dårligst
+const BEST = ['sniper', 'rifle', 'rocket', 'shotgun', 'smg', 'pistol'];
+const LOW_HP = 20;
+const MEDKIT_RANGE = 10;
+const STORM_WARNING = 5; // sekunder før stormen flytter sig
+
+const rank = (id) => (BEST.includes(id) ? BEST.length - BEST.indexOf(id) : 0);
+const usable = (w) => w.id === 'pistol' || w.ammo > 0 || w.reserve > 0;
+const angleGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
+// Går den lige linje fra a til b gennem kassen?
+function crosses(a, b, wall) {
+  let from = 0;
+  let to = 1;
+  for (const [p, d, mid, half] of [
+    [a.x, b.x - a.x, wall.x, wall.w / 2],
+    [a.z, b.z - a.z, wall.z, wall.d / 2],
+  ]) {
+    if (Math.abs(d) < 1e-6) {
+      if (Math.abs(p - mid) > half) return false;
+      continue;
+    }
+    const t1 = (mid - half - p) / d;
+    const t2 = (mid + half - p) / d;
+    from = Math.max(from, Math.min(t1, t2));
+    to = Math.min(to, Math.max(t1, t2));
+  }
+  return from <= to;
+}
+
+export default {
+  name: 'Hård Banan',
+  about: 'Den hårde banan bot',
+  color: '#ffd92e',
+  move: 'spider',
+  abilities: ['magnet', 'dash', 'blink'],
+
+  design(kit) {
+    const yellow = '#ffd92e';
+    const blue = '#2f62c9';
+    const white = '#f4f7ff';
+    const brown = '#5b3a1a';
+    const black = '#17130f';
+
+    // Pyjamasbukser og gule fødder
+    for (const side of [-1, 1]) {
+      const x = side * 0.19;
+      kit.cylinder({ r: 0.17, top: 0.18, h: 0.5, at: [x, 0.35, 0], color: white, rough: 0.9 });
+      for (const [dx, dz] of [[0, 0.165], [0, -0.165], [side * 0.165, 0]]) {
+        kit.box({ size: [0.07, 0.48, 0.07], at: [x + dx, 0.35, dz], color: blue, rough: 0.9 });
+      }
+      kit.ball({ r: 0.17, at: [x, 0.08, 0.08], stretch: [1, 0.5, 1.5], color: yellow, rough: 0.6 });
+    }
+
+    // Pyjamastrøje med lodrette striber
+    kit.cylinder({ r: 0.4, top: 0.34, h: 0.7, at: [0, 0.88, 0], color: white, rough: 0.9 });
+    for (let i = 0; i < 10; i++) {
+      const a = ((i + 0.5) / 10) * Math.PI * 2;
+      const sx = Math.sin(a);
+      const cz = Math.cos(a);
+      kit.tube({
+        points: [[sx * 0.39, 0.54, cz * 0.39], [sx * 0.36, 0.88, cz * 0.36], [sx * 0.33, 1.22, cz * 0.33]],
+        r: 0.04, color: blue, rough: 0.9,
+      });
+    }
+    for (const y of [0.7, 0.88, 1.06]) {
+      kit.ball({ r: 0.035, at: [0, y, 0.4], color: blue });
+    }
+
+    // Krave
+    kit.cylinder({ r: 0.36, top: 0.31, h: 0.09, at: [0, 1.23, 0], color: blue, rough: 0.9 });
+
+    // Bananhovedet, som buer til siden og ender i en brun stilk
+    kit.tube({ points: [[0, 1.2, 0], [0.01, 1.38, 0], [0.05, 1.56, 0], [0.12, 1.7, 0]], r: 0.28, color: yellow, rough: 0.5 });
+    kit.ball({ r: 0.28, at: [0.12, 1.7, 0], color: yellow, rough: 0.5 });
+    kit.cone({ r: 0.22, h: 0.3, at: [0.24, 1.9, 0], turn: [0, 0, -30], color: yellow, rough: 0.5 });
+    kit.cylinder({ r: 0.06, top: 0.05, h: 0.14, at: [0.3, 1.99, 0], turn: [0, 0, -30], color: brown, rough: 0.9 });
+
+    // Ansigt
+    for (const side of [-1, 1]) {
+      kit.ball({ r: 0.07, at: [0.05 + side * 0.11, 1.6, 0.25], color: white });
+      kit.ball({ r: 0.035, at: [0.05 + side * 0.11, 1.6, 0.31], color: black });
+    }
+    kit.tube({ points: [[-0.1, 1.43, 0.27], [0.03, 1.37, 0.3], [0.16, 1.43, 0.27]], r: 0.02, color: black });
+
+    // Arme i stribede ærmer med gule hænder
+    for (const side of [-1, 1]) {
+      const shoulder = [side * 0.32, 1.12, 0];
+      const hand = [side * 0.74, 0.8, 0.14];
+      kit.tube({ points: [shoulder, [side * 0.56, 1, 0.04], hand], r: 0.11, color: white, rough: 0.9 });
+      kit.tube({
+        points: [[side * 0.32, 1.2, 0.03], [side * 0.6, 1.08, 0.07], [side * 0.79, 0.87, 0.17]],
+        r: 0.04, color: blue, rough: 0.9,
+      });
+      kit.ball({ r: 0.12, at: [side * 0.78, 0.74, 0.18], color: yellow, rough: 0.6 });
+    }
+
+    kit.gun(0.78, 0.76, 0.32);
+  },
+
+  // Ingen ønsker: spillet giver den en plads
+  drop(map) {
+    return { x: 0, z: 0 };
+  },
+
+  start(me, map) {
+    this.map = map;
+    this.time = 0;
+    this.items = {}; // ting på jorden, den har set
+    this.skip = {}; // ting, den ikke kunne få fat i
+    this.goal = null;
+    this.tracks = {}; // hvordan fjender har bevæget sig
+    this.attackers = {}; // hvem der har skudt på den, og hvornår
+    this.duel = null;
+    this.side = random(0, 1) < 0.5 ? 1 : -1;
+    this.turnAt = 0;
+    this.lookAt = null;
+    this.full = {};
+    this.moveOnUntil = 0;
+    this.stop = null; // punktet, den er på vej til langs stormens kant
+  },
+
+  think(me, world) {
+    this.time = world.time;
+    this.remember(me, world);
+
+    const ring = this.safeRing(world);
+    const foes = world.enemies.filter((e) => !this.isCopy(e));
+    const shooters = foes.filter((e) => world.time - (this.attackers[e.id] ?? -99) < 3);
+    const target = this.pickTarget(foes, shooters);
+    const low = me.hp <= LOW_HP;
+    const armed = me.weapons.some((w) => w.id !== 'pistol' && usable(w));
+
+    this.updateDuel(world, target, shooters);
+
+    const act = {};
+    const loot = this.pickLoot(me, ring, armed, low);
+
+    this.steer(act, me, world, { ring, foes, shooters, target, low, armed, loot });
+    this.shoot(act, me, world, { foes, shooters, target, low });
+    if (loot) this.grab(act, me, loot);
+    this.useAbilities(act, me, world, { ring, foes, shooters, target, low, loot });
+    return act;
+  },
+
+  // ---------- Hukommelse ----------
+
+  remember(me, world) {
+    for (const item of world.loot) this.items[item.id] = { ...item };
+    const seen = new Set(world.loot.map((item) => item.id));
+    for (const id of Object.keys(this.items)) {
+      const item = this.items[id];
+      // Den står ved tingen og kan se stedet, men tingen er væk
+      if (!seen.has(item.id) && distance(me, item) < 4 && canSee(item)) delete this.items[id];
+    }
+
+    for (const e of world.enemies) {
+      const speed = Math.hypot(e.vx, e.vz);
+      const heading = Math.atan2(e.vz, e.vx);
+      const track = this.tracks[e.id];
+      const steady = track && speed > 1 && world.time - track.seen < 0.5
+        && angleGap(heading, track.heading) < 0.1 && Math.abs(speed - track.speed) < 0.5;
+      if (steady) track.seen = world.time;
+      else this.tracks[e.id] = { heading, speed, since: world.time, seen: world.time };
+    }
+
+    // Hvem skyder på den? Træf og skud på vej peger tilbage mod skytten
+    for (const hit of world.hits) {
+      this.blame(world, hit.angle);
+      this.lookAt = { angle: hit.angle, until: world.time + 1.5 };
+    }
+    for (const shot of world.shots) {
+      if (this.danger(me, shot)) this.blame(world, Math.atan2(-shot.vz, -shot.vx));
+    }
+
+    for (const w of me.weapons) this.full[w.id] = Math.max(this.full[w.id] ?? 0, w.ammo);
+  },
+
+  blame(world, angle) {
+    let best = null;
+    let gap = 0.3;
+    for (const e of world.enemies) {
+      const g = angleGap(angleTo(e), angle);
+      if (g < gap) {
+        gap = g;
+        best = e;
+      }
+    }
+    if (best) this.attackers[best.id] = world.time;
+  },
+
+  // En kopi bevæger sig statisk i én retning. Skyder den, er den ægte
+  isCopy(e) {
+    const track = this.tracks[e.id];
+    return this.attackers[e.id] === undefined && !!track && track.seen - track.since > 2;
+  },
+
+  // Vender fjenden væk, så den ikke kan se bananen?
+  unaware(me, e) {
+    return angleGap(e.angle, Math.atan2(me.z - e.z, me.x - e.x)) > 1.2;
+  },
+
+  // ---------- Duel ----------
+
+  // Skyder flere på den, vælger den skytten med mindst HP
+  pickTarget(foes, shooters) {
+    if (shooters.length) return shooters.reduce((a, b) => (b.hp < a.hp ? b : a));
+    return foes.find((e) => this.duel && e.id === this.duel.id) ?? foes[0] ?? null;
+  },
+
+  updateDuel(world, target, shooters) {
+    const duel = this.duel;
+    if (duel) {
+      const foe = world.enemies.find((e) => e.id === duel.id);
+      if (foe) {
+        duel.seen = world.time;
+        duel.x = foe.x;
+        duel.z = foe.z;
+      }
+      // Bag dækning kan den ikke se fjenden, så der venter den lidt længere
+      const patience = duel.cover ? 3 : 1.5;
+      if (world.time - duel.seen > patience) this.duel = null;
+    }
+    if (target && shooters.includes(target) && this.duel?.id !== target.id) this.startDuel(world, target, true);
+  },
+
+  startDuel(world, foe, cover) {
+    this.duel = { id: foe.id, x: foe.x, z: foe.z, seen: world.time, start: world.time, cover, surprised: false };
+  },
+
+  // ---------- Stormen ----------
+
+  safeRing(world) {
+    const { zone } = world;
+    const soon = zone.closing || zone.seconds <= STORM_WARNING;
+    const ring = soon && zone.next ? zone.next : zone;
+    return { x: ring.x, z: ring.z, r: ring.r };
+  },
+
+  insideRing(p, ring, margin) {
+    return distance(p, ring) <= ring.r - Math.min(margin, ring.r * 0.3);
+  },
+
+  // Går langs stormens kant og holder fast i et punkt, til den når det
+  patrol(me, ring, fresh) {
+    const old = this.stop;
+    if (fresh || !old || distance(me, old) < 2.5 || this.time > old.until || !this.insideRing(old, ring, 2)) {
+      this.stop = { ...this.edgePoint(me, ring), until: this.time + 6 };
+    }
+    const dir = goTo(this.stop);
+    return dir && Math.hypot(dir.x, dir.z) > 0.1 ? dir : toward(this.stop);
+  },
+
+  // Næste punkt på turen langs stormens kant
+  edgePoint(me, ring) {
+    const r = Math.max(ring.r * 0.6, Math.min(ring.r, this.map.size) - 4);
+    const step = Math.min(1, 10 / Math.max(r, 1));
+    const from = Math.atan2(me.z - ring.z, me.x - ring.x);
+    const max = this.map.size - 3;
+    // Står der en væg eller kasse på punktet, prøver den lidt længere fremme eller tættere på midten
+    for (const inward of [1, 0.85, 0.7]) {
+      for (const ahead of [1, 1.4, 1.8]) {
+        const a = from + this.side * step * ahead;
+        const p = { x: ring.x + Math.cos(a) * r * inward, z: ring.z + Math.sin(a) * r * inward };
+        if (Math.hypot(p.x, p.z) <= max && this.open(p)) return p;
+      }
+    }
+    return { x: ring.x, z: ring.z };
+  },
+
+  // Er der plads til at stå på punktet?
+  open(p) {
+    const inside = (box) => Math.abs(p.x - box.x) < box.w / 2 + 0.7 && Math.abs(p.z - box.z) < box.d / 2 + 0.7;
+    return !this.map.walls.some(inside) && !this.map.low.some(inside);
+  },
+
+  // ---------- Bevægelse ----------
+
+  steer(act, me, world, s) {
+    const { ring, foes, shooters, target, low, armed, loot } = s;
+
+    // 1. Aldrig i stormen
+    if (!this.insideRing(me, ring, 3)) {
+      act.move = goTo(ring);
+      return;
+    }
+
+    // 2. Undvig skud
+    const shot = this.worstShot(me, world);
+    if (shot) {
+      act.move = this.sidestep(me, shot);
+      return;
+    }
+
+    // 3. Bliv ikke for længe på samme sted
+    if (me.still > 3.5 && !me.healing && world.zone.r > 8 && world.time >= this.moveOnUntil) {
+      // Kom den ikke væk første gang, prøver den den anden vej
+      if (me.still > 5) this.side = -this.side;
+      this.moveOnUntil = world.time + 2.5;
+      act.move = this.patrol(me, ring, true);
+      return;
+    }
+    if (world.time < this.moveOnUntil) {
+      act.move = this.patrol(me, ring);
+      return;
+    }
+
+    // 4. Lavt HP: heal, find et medkit eller søg dækning
+    if (low) {
+      if (me.medkits > 0 && !foes.length) {
+        act.heal = true;
+        return;
+      }
+      if (me.medkits === 0 && loot?.what === 'medkit') {
+        act.move = goTo(loot);
+        return;
+      }
+      const threat = target ?? this.duel;
+      const cover = threat && this.findCover(me, threat, ring);
+      if (cover && distance(me, cover) > 0.7) {
+        act.move = goTo(cover);
+        return;
+      }
+    }
+
+    // 5. Lige efter landing: hent et våben
+    if (!armed && loot && loot.what !== 'medkit') {
+      act.move = goTo(loot);
+      return;
+    }
+
+    // 6. Duel: først dækning, så kamp
+    if (this.duel) {
+      const duel = this.duel;
+      if (duel.cover) {
+        const cover = this.findCover(me, duel, ring);
+        if (cover && distance(me, cover) > 0.7 && world.time - duel.start < 4) {
+          act.move = goTo(cover);
+          return;
+        }
+        duel.cover = false;
+        duel.seen = world.time;
+      }
+      if (world.time > this.turnAt || me.blocked) {
+        this.side = -this.side;
+        this.turnAt = world.time + random(0.6, 1.4);
+      }
+      act.move = foes.some((e) => e.id === duel.id) ? around(duel, this.side) : goTo(duel);
+      return;
+    }
+
+    // 7. Uden for duel: saml op
+    if (loot) {
+      act.move = goTo(loot);
+      return;
+    }
+
+    // 8. Ellers søger den langs stormens kant
+    if (me.blocked && world.time > this.turnAt) {
+      this.side = -this.side;
+      this.turnAt = world.time + 2;
+      this.stop = null;
+    }
+    act.move = this.patrol(me, ring);
+  },
+
+  // Nærmeste sted, hvor en væg står mellem bananen og fjenden
+  findCover(me, threat, ring) {
+    let best = null;
+    let bestDistance = 15;
+    for (const wall of this.map.walls) {
+      const d = distance(threat, wall);
+      if (d < 0.1) continue;
+      const dx = (wall.x - threat.x) / d;
+      const dz = (wall.z - threat.z) / d;
+      const depth = Math.min(
+        wall.w / 2 / Math.max(Math.abs(dx), 1e-6),
+        wall.d / 2 / Math.max(Math.abs(dz), 1e-6),
+      );
+      const p = { x: wall.x + dx * (depth + 1.2), z: wall.z + dz * (depth + 1.2) };
+      const far = distance(me, p);
+      if (far >= bestDistance || Math.hypot(p.x, p.z) > this.map.size - 2) continue;
+      if (!this.insideRing(p, ring, 3) || !crosses(threat, p, wall) || !this.open(p)) continue;
+      best = p;
+      bestDistance = far;
+    }
+    return best;
+  },
+
+  // ---------- Undvigelse ----------
+
+  // Hvor tæt og hvor snart kommer skuddet? null, hvis det går forbi
+  danger(me, shot) {
+    const speed2 = shot.vx * shot.vx + shot.vz * shot.vz;
+    if (speed2 < 1) return null;
+    const dx = me.x - shot.x;
+    const dz = me.z - shot.z;
+    const time = (dx * shot.vx + dz * shot.vz) / speed2;
+    if (time <= 0 || time > 1) return null;
+    const miss = Math.hypot(dx - shot.vx * time, dz - shot.vz * time);
+    return miss < (shot.rocket ? 4 : 1.1) ? { time, miss } : null;
+  },
+
+  worstShot(me, world) {
+    let worst = null;
+    let soonest = Infinity;
+    for (const shot of world.shots) {
+      const danger = this.danger(me, shot);
+      if (danger && danger.time < soonest) {
+        soonest = danger.time;
+        worst = shot;
+      }
+    }
+    return worst;
+  },
+
+  // Retning på tværs af skuddet, væk fra dets bane
+  sidestep(me, shot) {
+    const speed = Math.hypot(shot.vx, shot.vz);
+    const side = { x: -shot.vz / speed, z: shot.vx / speed };
+    const offset = (me.x - shot.x) * side.x + (me.z - shot.z) * side.z;
+    let sign = Math.abs(offset) < 0.1 ? this.side : Math.sign(offset);
+    if (!this.free(me, side, sign)) sign = -sign;
+    return { x: side.x * sign, z: side.z * sign };
+  },
+
+  free(me, side, sign) {
+    const p = { x: me.x + side.x * sign * 3, z: me.z + side.z * sign * 3 };
+    return Math.hypot(p.x, p.z) < this.map.size - 1 && !this.map.walls.some((wall) => crosses(me, p, wall));
+  },
+
+  // ---------- Skud og våben ----------
+
+  shoot(act, me, world, { foes, shooters, target, low }) {
+    if (act.heal) return;
+    const fighting = foes.length > 0 || this.duel;
+    const reach = (w) => !target || (WEAPONS[w.id]?.range ?? 0) >= target.distance;
+    const sorted = me.weapons.filter(usable).sort((a, b) => rank(b.id) - rank(a.id));
+    const loaded = sorted.filter((w) => w.ammo > 0);
+    const weapon = (fighting && (loaded.find(reach) ?? loaded[0])) || sorted[0];
+
+    if (weapon && weapon.id !== me.weapon) act.weapon = weapon.id;
+    else if (weapon && !me.reloading && (weapon.ammo === 0 || (!fighting && weapon.ammo < (this.full[weapon.id] ?? 0)))) {
+      act.reload = true;
+    }
+
+    if (!target) {
+      if (this.lookAt && world.time < this.lookAt.until) act.aim = this.lookAt.angle;
+      else if (this.duel) act.aim = { x: this.duel.x, z: this.duel.z };
+      else if (act.move) act.aim = Math.atan2(act.move.z, act.move.x) + Math.sin(world.time * 2) * 0.8;
+      return;
+    }
+
+    const point = lead(target);
+    act.aim = point;
+
+    // Med lavt HP starter den ikke en ny kamp, men skyder tilbage
+    if (low && !shooters.length && !this.duel) return;
+
+    const onTarget = Math.abs(turnTo(angleTo(point))) < Math.max(0.04, 0.45 / Math.max(target.distance, 1));
+    if (onTarget && me.canFire && !act.weapon && weapon && reach(weapon) && canSee(target)) {
+      act.fire = true;
+      if (!this.duel) this.startDuel(world, target, !this.unaware(me, target));
+    }
+  },
+
+  // ---------- Ting på jorden ----------
+
+  pickLoot(me, ring, armed, low) {
+    const mine = Math.max(...me.weapons.filter(usable).map((w) => rank(w.id)), 0);
+    let weapon = null;
+    let medkit = null;
+    for (const item of Object.values(this.items)) {
+      if ((this.skip[item.id] ?? 0) > this.time || !this.insideRing(item, ring, 1)) continue;
+      const d = distance(me, item);
+      if (item.what === 'medkit') {
+        // Med lavt HP leder den også længere væk
+        if ((d <= MEDKIT_RANGE || low) && (!medkit || d < distance(me, medkit))) medkit = item;
+      } else if (rank(item.what) > mine && (!weapon || d < distance(me, weapon))) {
+        weapon = item;
+      }
+    }
+    const pick = low ? medkit ?? weapon : armed ? medkit ?? weapon : weapon ?? medkit;
+
+    // Giv op, hvis den ikke kan få fat i tingen
+    if (!pick || this.goal?.id !== pick.id) {
+      this.goal = pick && { id: pick.id, giveUp: this.time + 5 + distance(me, pick) / 2 };
+    } else if (this.time > this.goal.giveUp) {
+      this.skip[pick.id] = this.time + 15;
+      this.goal = null;
+      return null;
+    }
+    return pick;
+  },
+
+  grab(act, me, loot) {
+    const d = distance(me, loot);
+    const duelling = this.duel && me.weapons.some((w) => w.id !== 'pistol' && usable(w));
+    if (d > 3 || duelling || act.heal) return;
+
+    // Er begge pladser fulde, tager den det dårligste våben i hånden, før den bytter
+    const found = me.weapons.filter((w) => w.id !== 'pistol');
+    if (loot.what !== 'medkit' && found.length >= 2) {
+      const value = (w) => (usable(w) ? rank(w.id) : -1);
+      const worst = found.reduce((a, b) => (value(b) < value(a) ? b : a));
+      act.fire = false;
+      act.reload = false;
+      if (me.weapon !== worst.id) {
+        act.weapon = worst.id;
+        return;
+      }
+      delete act.weapon;
+    }
+    if (d < 1.8) act.take = true;
+  },
+
+  // ---------- Evner ----------
+
+  useAbilities(act, me, world, { ring, foes, shooters, target, low, loot }) {
+    if (act.heal) return;
+    // Dash først, ellers blink
+    const jump = me.ready.dash ? 'dash' : me.ready.blink ? 'blink' : null;
+    const length = jump === 'dash' ? 7 : 9;
+    const go = (dir) => {
+      const p = { x: me.x + dir.x * length, z: me.z + dir.z * length };
+      if (!this.insideRing(p, ring, 1)) return false;
+      act.use = { id: jump, x: p.x, z: p.z };
+      return true;
+    };
+
+    // Undvig et skud, der er ved at ramme
+    if (jump) {
+      const shot = this.worstShot(me, world);
+      if (shot && this.danger(me, shot).time < 0.5 && go(this.sidestep(me, shot))) return;
+    }
+
+    const duelling = this.duel && me.weapons.some((w) => w.id !== 'pistol' && usable(w));
+    if (loot && !duelling) {
+      const d = distance(me, loot);
+      if (me.ready.magnet && d > 1.8 && d <= 12) {
+        act.use = 'magnet';
+        return;
+      }
+      // Kun nødvendigt, hvis en fjende kan nå våbnet først
+      const race = loot.what !== 'medkit' && foes.some((e) => distance(e, loot) < d);
+      if (jump && race && d > length && canSee(loot) && go(toward(loot))) return;
+    }
+
+    // Overraskelsesangreb på en fjende, der kigger væk
+    const duel = this.duel;
+    if (jump && duel && target && duel.id === target.id && !duel.surprised && !low && !shooters.length
+      && this.unaware(me, target) && target.distance > length + 2 && go(toward(target))) {
+      duel.surprised = true;
+    }
+  },
+};
