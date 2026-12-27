@@ -12,7 +12,7 @@ const AHEAD = 1.5; // sekunder, han ser fremad, før han kigger sig omkring igen
 const CLOSE = 50; // så tæt på søger han skjul, mens han skyder, når han har en sniper
 const MAGNET = 12; // så langt rækker magneten
 const NEAR = 15; // en sniper så tæt på kører han direkte efter
-const DANGER = 15; // så tæt på en modstander kører han ikke efter liv
+const DANGER = 15; // så tæt på en modstander kører han ikke, når han leder efter ting
 const LAP_POINTS = 8; // punkter på en omgang rundt på banen
 
 // Punktet bag en væg, set fra fjenden
@@ -242,6 +242,7 @@ export default {
     const loot = world.loot.filter((l) => !inStorm(l));
     if (this.medkit && inStorm(this.medkit)) this.medkit = null;
     if (this.sniper && inStorm(this.sniper)) this.sniper = null;
+    if (this.weapon && inStorm(this.weapon)) this.weapon = null;
 
     // Står han fast ved en ting, så glem den
     if (me.still > 7) for (const l of loot) if (l.distance < 5) this.skip[l.id] = true;
@@ -250,8 +251,11 @@ export default {
     const keepTarget = (old, matches) => {
       const found = loot.filter((l) => matches(l) && !this.skip[l.id]).sort((a, b) => a.distance - b.distance)[0];
       if (old) {
-        const gone = distance(me, old) < 4 && canSee(old) && !loot.some((l) => matches(l) && distance(l, old) < 1);
-        if (gone || distance(me, old) < 0.5 || me.still > 7) old = null;
+        // Kan han se stedet, og ligger tingen der ikke, er den taget eller trukket væk af magneten
+        const far = distance(me, old);
+        const inView = far < 4 || (far < 45 && Math.abs(turnTo(angleTo(old))) < 1.1);
+        const gone = inView && canSee(old) && !loot.some((l) => matches(l) && distance(l, old) < 1);
+        if (gone || far < 0.5 || (me.still > 7 && far < 5)) old = null;
       }
       if (found && (!old || found.distance * 2 < distance(me, old))) return { x: found.x, z: found.z };
       return old;
@@ -418,7 +422,9 @@ export default {
     };
 
     // Ingen at skyde på: gør sniperen klar til næste gang
-    if (armed && !world.enemies.length) {
+    // Ikke mens han heler, for det kan afbryde helingen.
+    const healing = me.healing || (me.medkits > 0 && (me.hp < LOW_HP || this.recover));
+    if (armed && !world.enemies.length && !healing) {
       const own = me.weapons.find((w) => w.id === 'sniper');
       if (me.weapon !== 'sniper') todo.weapon = 'sniper';
       else if (own.ammo === 0) todo.reload = true;
