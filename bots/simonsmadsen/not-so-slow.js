@@ -9,6 +9,8 @@ const TOUCH = 3; // så tæt på jager han ikke tættere, men kører på tværs
 const AHEAD = 1.5; // sekunder, han ser fremad, før han kigger sig omkring igen
 const MAGNET = 12; // så langt rækker magneten
 const DANGER = 15; // så tæt på en modstander spurter han ikke
+const TRACK = 0.5; // sekunder, han følger en modstanders bevægelse tilbage
+const STEADY = 2; // højst så stor forskel i fart (meter i sekundet), når en modstander kører jævnt
 const LAP_POINTS = 8; // punkter på en omgang rundt på banen
 
 // Stedet lige ved siden af en væg, der er tættest på punktet
@@ -109,6 +111,8 @@ export default {
     this.map = map;
     this.target = null; // id på den modstander, han er låst på
     this.known = {}; // hvor alle modstandere sidst var, set eller fundet med radar
+    this.tracks = {}; // hvor hver modstander har været det seneste halve sekund
+    this.victim = null; // id på den, han skyder på
     this.kills = me.kills;
     this.weapon = null; // hvor det våben ligger, han er på vej til
     this.skip = {}; // ting, han ikke kunne få fat i
@@ -154,6 +158,28 @@ export default {
       if ((gap < 4 && canSee(this.known[id])) || (id === String(this.target) && me.still > 7)) delete this.known[id];
     }
     for (const e of world.enemies) this.known[e.id] = { id: e.id, x: e.x, z: e.z };
+
+    // Følg, hvordan hver modstander bevæger sig
+    const tracks = {};
+    for (const e of world.enemies) {
+      const old = (this.tracks[e.id] || []).filter((p) => world.time - p.time <= TRACK);
+      // Har han været ude af syne, begynder sporet forfra
+      const fresh = old.length && world.time - old[old.length - 1].time < 0.2 ? old : [];
+      tracks[e.id] = [...fresh, { time: world.time, x: e.x, z: e.z }];
+    }
+    this.tracks = tracks;
+    // Kører modstanderen jævnt, gælder farten lige nu. Vender den hele tiden, gælder den
+    // retning, den i gennemsnit bevæger sig i.
+    const predict = (e) => {
+      const track = this.tracks[e.id] || [];
+      const first = track[0];
+      const seconds = first ? world.time - first.time : 0;
+      if (seconds < 0.2) return e;
+      const vx = (e.x - first.x) / seconds;
+      const vz = (e.z - first.z) / seconds;
+      return Math.hypot(e.vx - vx, e.vz - vz) < STEADY ? e : { ...e, vx, vz };
+    };
+
     const others = Object.values(this.known).sort((a, b) => distance(me, a) - distance(me, b));
 
     // ---- Hvilke våben er der? ----
@@ -202,10 +228,10 @@ export default {
         choose(loaded.filter((w) => w.ammo > 0 && reaches(w))) || choose(loaded.filter(reaches)) || choose(loaded);
       const gun = best ? best.id : me.weapon;
 
-      // Hvor meget sigtepunktet har flyttet sig, set fra ham selv, siden sidste gang
-      const point = lead(enemy);
-      const x = point.x - me.x;
-      const z = point.z - me.z;
+      // Hvor meget modstanderen har flyttet sig, set fra ham selv, siden sidste gang
+      const point = lead(predict(enemy));
+      const x = enemy.x - me.x;
+      const z = enemy.z - me.z;
       const last = this.lastAim;
       const same = last && last.id === enemy.id && last.weapon === me.weapon && world.time - last.time < 0.2;
       const drift = same ? { x: x - last.x, z: z - last.z } : { x: 0, z: 0 };
@@ -213,7 +239,7 @@ export default {
 
       // Han skyder, når løbet peger højst 1 meter forkert, og der er frit både til
       // modstanderen og til det sted, skuddet skal ramme
-      const reach = Math.hypot(x, z);
+      const reach = distance(me, point);
       const onTarget = Math.abs(turnTo(angleTo(point))) * reach < 1;
       const inRange = Math.max(reach, enemy.distance) <= WEAPONS[me.weapon].range;
       todo.fire = me.canFire && onTarget && inRange && canSee(enemy) && canSee(point);
@@ -356,7 +382,13 @@ export default {
 
     // Skyd altid: på den, han er låst på, ellers på en anden, han kan ramme
     const victim =
-      (visiblePrey && canReach(visiblePrey) && visiblePrey) || world.enemies.find(canReach) || visiblePrey || world.enemies[0];
+      (visiblePrey && canReach(visiblePrey) && visiblePrey) ||
+      // Bliv ved den samme, så sigtet ikke hopper frem og tilbage mellem to
+      world.enemies.find((e) => e.id === this.victim && canReach(e)) ||
+      world.enemies.find(canReach) ||
+      visiblePrey ||
+      world.enemies[0];
+    this.victim = victim ? victim.id : null;
     if (victim) shoot(victim);
     return todo;
   },
