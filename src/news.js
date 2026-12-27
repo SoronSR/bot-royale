@@ -2,6 +2,16 @@
 // joke er en sjov tekst om botten, og add er det, der er kommet til. Gør grin med botten, aldrig med den, der har lavet den.
 export const NEWS = [
   {
+    v: '0.1.67',
+    day: '27. december 2026',
+    L: [
+      { name: 'Lortesål', color: '#c4161c', joke: 'Har fået hjul og en dobbeltgænger. Nu lugter der to steder.', add: 'Hjul, radar, reparation og dobbeltgænger. Går efter den nærmeste sniper og flygter under 40 HP.' },
+      { name: 'Hård Banan', color: '#ffd92e', joke: 'Holder nu mund, til den har dræbt nogen. Det kalder den modenhed.', add: 'Tager aldrig raketstyr og taler kun efter et drab.' },
+      { name: 'Rustflækkeren', color: '#0000ff', joke: 'Har rejst sig fra gulvet og lader, som om intet er sket.', add: 'Går igen, har teleport og spurt og går først efter SMG.' },
+      { name: 'Not So Slow', color: '#3fa34d', joke: 'Holder 50 meters afstand. Det er ikke frygt, det er en livsstil.', add: 'Holder afstand med sniper, flygter, når han bliver ramt, og kaster røg under 40 HP.' },
+    ],
+  },
+  {
     v: '0.1.59',
     day: '27. december 2026',
     L: [
