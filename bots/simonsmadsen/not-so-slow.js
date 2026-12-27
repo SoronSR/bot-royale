@@ -114,7 +114,7 @@ export default {
   about: 'Hipster på rulleskøjter. Henter liv og kommer tilbage',
   color: '#3fa34d',
   move: 'wheels',
-  abilities: ['dash', 'blink', 'smoke'],
+  abilities: ['dash', 'radar', 'smoke'],
 
   design(kit) {
     const skin = '#f2cfb3';
@@ -184,6 +184,8 @@ export default {
     this.recover = false; // henter liv efter et drab
     this.neededLife = false;
     this.skip = {}; // ting, han ikke kunne få fat i
+    this.scan = []; // bots, radaren har fundet
+    this.scanAt = null; // hvornår han sidst brugte radaren
     this.lastAim = null;
     this.lap = null;
     this.peek = null;
@@ -196,6 +198,9 @@ export default {
     if (world.enemies.length) this.seen = { x: world.enemies[0].x, z: world.enemies[0].z };
     for (const e of world.enemies) this.known[e.id] = { x: e.x, z: e.z, time: world.time };
     const dangers = Object.values(this.known).filter((e) => world.time - e.time < REMEMBER);
+
+    // Radaren viser alle bots, så han springer sig selv over
+    if (world.radar && world.radar.length) this.scan = world.radar.filter((b) => distance(me, b) > 1.5);
 
     // Står han fast ved en ting, så glem den
     if (me.still > 7) for (const l of world.loot) if (l.distance < 5) this.skip[l.id] = true;
@@ -286,15 +291,26 @@ export default {
 
     // Den modstander, han kommer for tæt på, hvis han kører lige mod punktet.
     // Er han allerede tæt på, tæller det kun, hvis vejen fører endnu tættere på.
-    const inTheWay = (point) =>
-      dangers.find((e) => distanceToPath(e, me, point) < Math.min(DANGER, distance(me, e) - 0.5));
+    const tooClose = (bots, point) =>
+      bots.find((e) => distanceToPath(e, me, point) < Math.min(DANGER, distance(me, e) - 0.5));
+    const inTheWay = (point) => tooClose(dangers, point);
 
-    // Brug spurt og teleport til at komme hurtigere frem, men aldrig mod en modstander
+    // Brug spurt til at komme hurtigere frem, men aldrig mod en modstander.
+    // Han bruger altid radaren først og spurter kun, hvis den viser, at vejen er fri.
     const speedUp = (point) => {
-      const far = distance(me, point);
-      if (!canSee(point) || inTheWay(point)) return;
-      if (me.ready.blink && far > 9) todo.use = { id: 'blink', x: point.x, z: point.z };
-      else if (me.ready.dash && far > 7) todo.use = { id: 'dash', x: point.x, z: point.z };
+      if (me.hp < SMOKE_HP && me.ready.smoke) return; // røgen kommer først
+      if (!me.ready.dash || distance(me, point) <= 7 || !canSee(point) || inTheWay(point)) return;
+      const age = this.scanAt === null ? Infinity : world.time - this.scanAt;
+      if (age < 0.12) return; // vent på svar fra radaren
+      if (age < 1) {
+        if (tooClose(this.scan, point)) return;
+        todo.use = { id: 'dash', x: point.x, z: point.z };
+        this.scanAt = null;
+      } else if (me.ready.radar) {
+        todo.use = 'radar';
+        this.scan = [];
+        this.scanAt = world.time;
+      }
     };
 
     // Kør mod målet fra væg til væg, så der altid er en at smutte om bag
