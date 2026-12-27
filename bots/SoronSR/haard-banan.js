@@ -2,8 +2,10 @@
 
 // Våben fra bedst til dårligst
 const BEST = ['sniper', 'rifle', 'rocket', 'shotgun', 'smg', 'pistol'];
-const LOW_HP = 20;
-const MEDKIT_RANGE = 10;
+const LOW_HP = 30;
+const MEDKIT_RANGE = 20;
+const AMMO_RANGE = 10;
+const LOW_AMMO = 0.2; // del af snipermagasinet, der er tilbage
 const STORM_WARNING = 5; // sekunder før stormen flytter sig
 
 const rank = (id) => (BEST.includes(id) ? BEST.length - BEST.indexOf(id) : 0);
@@ -136,7 +138,9 @@ export default {
     this.updateDuel(world, target, shooters);
 
     const act = {};
-    const loot = this.pickLoot(me, ring, armed, low);
+    // Ammunition henter den kun, når der ikke er fare for en duel
+    const calm = !this.duel && !foes.length && !Object.values(this.attackers).some((t) => world.time - t < 3);
+    const loot = this.pickLoot(me, ring, armed, low, calm);
 
     this.steer(act, me, world, { ring, foes, shooters, target, low, armed, loot });
     this.shoot(act, me, world, { foes, shooters, target, low });
@@ -468,21 +472,27 @@ export default {
 
   // ---------- Ting på jorden ----------
 
-  pickLoot(me, ring, armed, low) {
+  pickLoot(me, ring, armed, low, calm) {
+    // Et fuldt magasin er det højeste antal skud, den selv har haft i sniperen
+    const sniper = me.weapons.find((w) => w.id === 'sniper');
+    const wantsAmmo = calm && !!sniper && sniper.ammo <= (this.full.sniper ?? 0) * LOW_AMMO;
     const mine = Math.max(...me.weapons.filter(usable).map((w) => rank(w.id)), 0);
     let weapon = null;
     let medkit = null;
+    let ammo = null;
     for (const item of Object.values(this.items)) {
       if ((this.skip[item.id] ?? 0) > this.time || !this.insideRing(item, ring, 1)) continue;
       const d = distance(me, item);
       if (item.what === 'medkit') {
         // Med lavt HP leder den også længere væk
         if ((d <= MEDKIT_RANGE || low) && (!medkit || d < distance(me, medkit))) medkit = item;
+      } else if (item.what === 'ammo') {
+        if (wantsAmmo && d <= AMMO_RANGE && (!ammo || d < distance(me, ammo))) ammo = item;
       } else if (rank(item.what) > mine && (!weapon || d < distance(me, weapon))) {
         weapon = item;
       }
     }
-    const pick = low ? medkit ?? weapon : armed ? medkit ?? weapon : weapon ?? medkit;
+    const pick = low || armed ? medkit ?? ammo ?? weapon : ammo ?? weapon ?? medkit;
 
     // Giv op, hvis den ikke kan få fat i tingen
     if (!pick || this.goal?.id !== pick.id) {
@@ -502,7 +512,7 @@ export default {
 
     // Er begge pladser fulde, tager den det dårligste våben i hånden, før den bytter
     const found = me.weapons.filter((w) => w.id !== 'pistol');
-    if (loot.what !== 'medkit' && found.length >= 2) {
+    if (rank(loot.what) > 0 && found.length >= 2) {
       const value = (w) => (usable(w) ? rank(w.id) : -1);
       const worst = found.reduce((a, b) => (value(b) < value(a) ? b : a));
       act.fire = false;
