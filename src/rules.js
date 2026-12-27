@@ -1,6 +1,6 @@
 // Spillets faste regler. De er ens for alle bots og kan ikke ændres af en bot.
 // Serveren bruger sin egen kopi af denne fil. En ændring på din maskine gælder altså ikke hos andre.
-const freeze = (o) => {
+export const freeze = (o) => {
   Object.values(o).forEach((v) => v && typeof v === 'object' && freeze(v));
   return Object.freeze(o);
 };
@@ -49,15 +49,15 @@ export const MOVES = freeze({
 
 // En bot har 10 point at købe evner for. Ingen evne giver mere skade eller mere end 100 HP.
 // Ingen evne må gøre en bot usynlig eller uovervindelig, og ingen evne må blokere skade.
+// Ingen evne må ændre på en anden bot, gå gennem en væg eller føre ud af buret.
 export const ABILITIES = freeze({
   smoke: { name: 'Røg', cost: 2, cooldown: 15, time: 6, r: 5, text: 'Røgsky på 5 meter, som ingen kan se igennem' },
   magnet: { name: 'Magnet', cost: 2, cooldown: 10, r: 12, text: 'Trækker ting på jorden hen til dig fra 12 meter' },
   dash: { name: 'Spurt', cost: 3, cooldown: 6, time: 0.25, speed: 30, text: 'Skyder dig 7 meter frem' },
   radar: { name: 'Radar', cost: 3, cooldown: 12, r: 60, text: 'Viser alle bots inden for 60 meter i et øjeblik' },
   decoy: { name: 'Dobbeltgænger', cost: 3, cooldown: 14, time: 5, text: 'En falsk udgave af dig, som andre bots tror på' },
-  trap: { name: 'Limfælde', cost: 3, cooldown: 12, time: 25, r: 1.6, speed: 2, hold: 3, text: 'Den næste, der træder i den, bliver langsom i 3 sekunder' },
   repair: { name: 'Reparation', cost: 4, cooldown: 20, time: 3, heal: 10, text: 'Giver 10 HP i sekundet i 3 sekunder, mens du står stille' },
-  blink: { name: 'Teleport', cost: 5, cooldown: 12, r: 9, text: 'Flytter dig op til 9 meter, også gennem vægge' },
+  blink: { name: 'Teleport', cost: 5, cooldown: 12, r: 9, text: 'Flytter dig op til 9 meter, men aldrig gennem en væg' },
 });
 
 // Stormen: hvor længe den venter, hvor længe den lukker, hvor mange meter der er ud til kanten bagefter, og hvor ondt den gør i sekundet.

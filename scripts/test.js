@@ -5,6 +5,7 @@ import { Brain } from '../src/brain/sandbox.js';
 import { Game } from '../src/sim/game.js';
 import { RULES, WEAPONS, ABILITIES, MOVES } from '../src/rules.js';
 import { canSee } from '../src/sim/view.js';
+import { makeMap } from '../src/sim/map.js';
 import { makeBody } from '../src/render/body.js';
 import { Box3, Vector3 } from 'three';
 import { check } from './check.js';
@@ -88,8 +89,8 @@ await test('ulovlige tal bliver ikke til noget', async () => {
   assert.ok(Number.isFinite(g.bots[0].x) && Number.isFinite(g.bots[0].angle));
 });
 await test('man kan ikke bruge evner, man ikke har købt, eller købe for mere end 10 point', async () => {
-  const g = await fight([bot(`return { use: 'blink' }`, `abilities: ['repair', 'trap', 'blink', 'shield', 'cloak', 'smoke'],`), idle], 8);
-  assert.deepEqual(g.bots[0].spec.abilities, ['repair', 'trap', 'smoke']);
+  const g = await fight([bot(`return { use: 'blink' }`, `abilities: ['repair', 'dash', 'blink', 'shield', 'cloak', 'trap', 'smoke'],`), idle], 8);
+  assert.deepEqual(g.bots[0].spec.abilities, ['repair', 'dash', 'smoke']);
   assert.deepEqual(g.bots[0].cool, {});
 });
 await test('alle våben giver præcis den skade, der står i reglerne', async () => {
@@ -132,6 +133,63 @@ await test('ingen evne gør en bot usynlig, uovervindelig eller blokerer skade',
       if (g.world.sees(a.x, a.z, b.x, b.z)) assert.ok(canSee(g, a, b), id);
       g.step();
     }
+    E.forEach((e) => e.brain.close());
+  }
+});
+await test('banen kan ikke ændres', async () => {
+  const m = makeMap(),
+    was = JSON.stringify(m);
+  assert.throws(() => (m.R = 99));
+  assert.throws(() => (m.boxes[0].x = 99));
+  assert.throws(() => m.boxes.pop());
+  await fight([`export default { start(me, map) { map.size = 999; map.walls.length = 0 }, think() { return { map: { walls: [] }, walls: [] } } }`, idle], 6);
+  assert.equal(JSON.stringify(makeMap()), was);
+});
+await test('ingen kan gå gennem vægge eller forlade buret', async () => {
+  // vilde bots, der løber, hopper, spurter og teleporterer ind i alting, med alle slags bevægelse
+  const wild = (move, ab) =>
+    `export default { move: '${move}', abilities: ${JSON.stringify(ab)}, start() { this.a = 0 }, think(me) { if (me.blocked || random() < 0.03) this.a = random(0, 6.28); const p = { x: me.x + Math.cos(this.a) * 99, z: me.z + Math.sin(this.a) * 99 }; return { move: { x: Math.cos(this.a), z: Math.sin(this.a) }, jump: true, aim: this.a, use: { id: random() < 0.5 ? 'dash' : 'blink', ...p } } } }`;
+  const E = [];
+  for (const [i, m] of [...Object.keys(MOVES), ...Object.keys(MOVES)].entries()) {
+    const brain = await Brain.load(wild(m, ['dash', 'blink']), i + 1);
+    E.push({ spec: brain.spec, brain });
+  }
+  const g = new Game(E, 9);
+  let blinks = 0;
+  g.hurt = () => {};
+  const at = g.bots.map((b) => [b.x, b.z]);
+  while (g.time < 120) {
+    for (const b of g.bots) if ((b.cool.blink || 0) > g.time + 1) b.cool.blink = g.time + 1;
+    g.events = [];
+    g.step();
+    blinks += g.events.filter((e) => e.a === 'blink').length;
+    for (const [i, b] of g.bots.entries()) {
+      assert.ok(Math.hypot(b.x, b.z) <= g.map.R - RULES.radius + 0.11, 'ude af buret');
+      assert.ok(!g.world.touches(b.x, b.z, RULES.radius - 0.11), 'inde i en væg');
+      assert.ok(g.world.sees(...at[i], b.x, b.z), 'gennem en væg');
+      at[i] = [b.x, b.z];
+    }
+  }
+  assert.ok(blinks > 200);
+  E.forEach((e) => e.brain.close());
+});
+await test('ingen evne ændrer på en anden bot', async () => {
+  for (const id of Object.keys(ABILITIES)) {
+    const E = [];
+    for (const [i, c] of [idle, bot(`return { use: '${id}' }`, `abilities: ['${id}'],`)].entries()) {
+      const brain = await Brain.load(c, i + 1);
+      E.push({ spec: brain.spec, brain, spot: { x: 14 + i * 7, z: 30 } });
+    }
+    const g = new Game(E, 5),
+      see = () => {
+        const { x, z, y, vx, vz, hp, angle, weapons, cool, medkits, alive } = g.bots[0];
+        return JSON.stringify({ x, z, y, vx, vz, hp, angle, weapons, cool, medkits, alive });
+      };
+    while (g.time < 4) g.step();
+    const was = see();
+    while (g.time < 12) g.step();
+    assert.ok(g.bots[1].cool[id], id);
+    assert.equal(see(), was, id);
     E.forEach((e) => e.brain.close());
   }
 });

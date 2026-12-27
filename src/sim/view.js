@@ -1,5 +1,5 @@
 // Det, en bot får at vide: sig selv og det, den kan se og høre. Aldrig mere.
-import { RULES, WEAPONS, ABILITIES, ZONE } from '../rules.js';
+import { RULES, WEAPONS, ZONE } from '../rules.js';
 import { hitRound } from './world.js';
 const r2 = (v) => Math.round(v * 100) / 100,
   TAU = Math.PI * 2;
@@ -38,7 +38,6 @@ export function selfView(g, b) {
     canFire: t >= b.next && !b.reloadAt && !b.healAt && w.ammo > 0,
     reloading: !!b.reloadAt,
     healing: !!b.healAt,
-    slowed: t < b.slowUntil,
     onGround: b.ground,
     blocked: b.bumped,
     kills: b.kills,
@@ -97,9 +96,6 @@ export function worldView(g, b) {
       sounds: b.sounds,
       hits: b.hits,
       radar: b.radar,
-      traps: g.traps
-        .filter((q) => q.by !== b && Math.hypot(q.x - b.x, q.z - b.z) < 9 && canSee(g, b, q))
-        .map((q) => ({ x: r2(q.x), z: r2(q.z), r: ABILITIES.trap.r })),
       zone: {
         x: r2(z.x),
         z: r2(z.z),

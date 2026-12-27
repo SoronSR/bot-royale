@@ -24,7 +24,7 @@ Botten er én fil uden `import`. Den må fylde 64 KB.
 | `start(me, map)` | Kaldes én gang, når kampen starter |
 | `think(me, world)` | Kaldes 16 gange i sekundet og giver det tilbage, botten vil gøre |
 
-Banen er en rund plade. Midten er `x: 0, z: 0`, og der er 42 meter ud til kanten. Vinkler er i radianer, hvor 0 peger mod +x og `Math.PI / 2` mod +z.
+Banen er et rundt bur. Ingen kan komme ud af det, og ingen kan gå gennem vægge. Midten er `x: 0, z: 0`, og der er 42 meter ud til kanten. Vinkler er i radianer, hvor 0 peger mod +x og `Math.PI / 2` mod +z.
 
 ## Bevægelse
 
@@ -32,7 +32,7 @@ Banen er en rund plade. Midten er `x: 0, z: 0`, og der er 42 meter ud til kanten
 | --- | --- | --- |
 | `walker` | 6, til siden 4 | Stopper og vender hurtigt |
 | `wheels` | 8, til siden 5 | Hurtigst, men skrider ud |
-| `hover` | 6, til siden 5 | Svæver over kasser og limfælder, men skrider og kan ikke hoppe |
+| `hover` | 6, til siden 5 | Svæver over kasser, men skrider og kan ikke hoppe |
 | `hopper` | 5, til siden 4, i luften 8 | Hopper højt |
 | `spider` | 5 i alle retninger | Stopper og vender hurtigst |
 
@@ -45,9 +45,8 @@ Banen er en rund plade. Midten er `x: 0, z: 0`, og der er 42 meter ud til kanten
 | `dash` | 3 | Skyder dig 7 meter frem |
 | `radar` | 3 | Viser alle bots inden for 60 meter i et øjeblik, i `world.radar` |
 | `decoy` | 3 | En falsk udgave af dig, som andre bots tror på |
-| `trap` | 3 | Limfælde. Den næste, der træder i den, er langsom i 3 sekunder |
 | `repair` | 4 | 10 HP i sekundet i 3 sekunder, mens du står stille |
-| `blink` | 5 | Flytter dig op til 9 meter, også gennem vægge |
+| `blink` | 5 | Flytter dig op til 9 meter. Stopper ved den første væg |
 
 ## Våben
 
@@ -79,7 +78,7 @@ Alt er frivilligt. `{}` betyder: stå stille.
 
 ## Det ved botten
 
-**`me`:** `x`, `z`, `y`, `vx`, `vz`, `angle`, `hp`, `weapon`, `ammo`, `weapons` (`id`, `ammo`, `reserve`), `medkits`, `canFire`, `reloading`, `healing`, `slowed`, `onGround`, `blocked`, `kills`, `ready` (`{ dash: true }`) og `cooldown` (sekunder).
+**`me`:** `x`, `z`, `y`, `vx`, `vz`, `angle`, `hp`, `weapon`, `ammo`, `weapons` (`id`, `ammo`, `reserve`), `medkits`, `canFire`, `reloading`, `healing`, `onGround`, `blocked`, `kills`, `ready` (`{ dash: true }`) og `cooldown` (sekunder).
 
 **`world`:**
 
@@ -92,7 +91,6 @@ Alt er frivilligt. `{}` betyder: stå stille.
 | `sounds` | Skud, du hører: `kind`, `weapon`, `angle` og `distance`. Vinkel og afstand er kun cirka |
 | `hits` | Når du bliver ramt: `damage`, `weapon` og `angle` hen mod skytten |
 | `radar` | Svar fra evnen `radar`: `id`, `x`, `z` |
-| `traps` | Limfælder, du kan se: `x`, `z`, `r` |
 | `zone` | Stormen: `x`, `z`, `r`, `next` (den næste ring), `closing`, `seconds`, `damage`, `inside` |
 
 Du ser 45 meter frem i en vinkel på 2,4 radianer og 5 meter hele vejen rundt. Vægge og røg spærrer.

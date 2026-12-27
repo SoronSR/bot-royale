@@ -69,14 +69,25 @@ export class World {
     }
     return false;
   }
-  // første væg på linjen
+  // første væg på linjen. Burets tremmer stopper også skud
   ray(x, z, dx, dz) {
     let t = 2;
+    if (Math.hypot(x + dx, z + dz) > this.R) {
+      const a = dx * dx + dz * dz,
+        b = x * dx + z * dz,
+        q = (-b + Math.sqrt(Math.max(0, b * b - a * (x * x + z * z - this.R * this.R)))) / a;
+      if (q <= 1) t = Math.max(0, q);
+    }
     for (const b of this.tall) t = Math.min(t, hitBox(b, x, z, dx, dz));
     return t;
   }
   sees(x, z, x2, z2) {
     return this.ray(x, z, x2 - x, z2 - z) > 1;
+  }
+  // rører en bot, der står her, en høj væg eller burets tremmer?
+  touches(x, z, r = RULES.radius - 0.05) {
+    if (Math.hypot(x, z) > this.R - r) return true;
+    return this.tall.some((b) => Math.hypot(Math.max(0, Math.abs(x - b.x) - b.w / 2), Math.max(0, Math.abs(z - b.z) - b.d / 2)) < r);
   }
   // skubber en bot ud af vægge. Giver gulvets højde under den
   push(b) {

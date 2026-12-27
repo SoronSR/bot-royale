@@ -67,6 +67,15 @@ export class Stage {
     // pladen
     add(new THREE.CylinderGeometry(R + 0.5, R - 1.5, 3, 96), mat('#d3e3dd'), -1.5);
     add(new THREE.CylinderGeometry(R + 0.9, R + 0.9, 0.7, 96, 1, true), mat('#ffc61a', { side: THREE.DoubleSide }), -0.5);
+    // buret: tremmer hele vejen rundt og en ring i toppen
+    const steel = mat('#8fb0b8', { roughness: 0.35, metalness: 0.6 }),
+      n = 96,
+      bars = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.09, 0.09, 6, 8), steel, n),
+      at = new THREE.Matrix4();
+    for (let i = 0; i < n; i++) bars.setMatrixAt(i, at.makeTranslation(Math.cos((i / n) * Math.PI * 2) * (R + 0.2), 3, Math.sin((i / n) * Math.PI * 2) * (R + 0.2)));
+    bars.castShadow = true;
+    s.add(bars);
+    for (const y of [3, 6]) add(new THREE.TorusGeometry(R + 0.2, y === 6 ? 0.2 : 0.1, 8, 128).rotateX(Math.PI / 2), y === 6 ? mat('#ffc61a') : steel, y);
     // malede streger, så man kan se afstand og retning
     const paint = mat('#b4cdc6', { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     for (const r of [10, 20, 30]) add(new THREE.RingGeometry(r - 0.12, r + 0.12, 96).rotateX(-Math.PI / 2), paint, 0.01);

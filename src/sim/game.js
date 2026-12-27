@@ -22,7 +22,6 @@ export class Game {
     this.shots = [];
     this.loot = [];
     this.smokes = [];
-    this.traps = [];
     this.decoys = [];
     this.result = null;
     this.out = [];
@@ -54,7 +53,6 @@ export class Game {
       cool: {},
       dashUntil: 0,
       repairUntil: 0,
-      slowUntil: 0,
       sayAt: -9,
       kills: 0,
       dealt: 0,
@@ -167,6 +165,7 @@ export class Game {
     this.moveZone();
     for (const b of live) if (b.order) this.act(b, b.order, dt);
     this.apart(live);
+    for (const b of live) this.cage(b);
     this.fly(dt);
     this.things(dt);
     const z = this.zone;
@@ -210,7 +209,6 @@ export class Game {
     let v = l > 0.05 && Math.abs(gap(b.angle, Math.atan2(o.mz, o.mx))) > 1.1 ? m.side : m.speed;
     if (!b.ground && m.air) v = m.air;
     if (b.healAt) v = RULES.medkit.speed;
-    if (t < b.slowUntil) v = OPS.trap.speed;
     if (t < b.repairUntil) {
       if (l > 0.05) b.repairUntil = 0;
       else if (t >= b.repairNext) {
@@ -351,12 +349,14 @@ export class Game {
       b.dashUntil = t + a.time;
       b.dash = [Math.cos(dir), Math.sin(dir)];
     } else if (id === 'blink') {
+      // går skridt for skridt og stopper ved den første væg
       const far = there ? Math.min(a.r, Math.hypot(x - b.x, z - b.z)) : a.r;
       let to = null;
-      for (let r = far; r > 1 && !to; r -= 0.5) {
+      for (let r = 0.25; r <= far; r += 0.25) {
         const px = b.x + Math.cos(dir) * r,
           pz = b.z + Math.sin(dir) * r;
-        if (!this.world.blocked(px, pz)) to = [px, pz];
+        if (this.world.touches(px, pz)) break;
+        if (r >= 1 && !this.world.blocked(px, pz)) to = [px, pz];
       }
       if (!to) return;
       e.from = [+b.x.toFixed(2), +b.z.toFixed(2)];
@@ -371,11 +371,6 @@ export class Game {
       const r = there ? Math.min(14, Math.hypot(x - b.x, z - b.z)) : 0;
       this.smokes.push({ x: b.x + Math.cos(dir) * r, z: b.z + Math.sin(dir) * r, r: a.r, until: t + a.time });
       e.at = [+(b.x + Math.cos(dir) * r).toFixed(2), +(b.z + Math.sin(dir) * r).toFixed(2)];
-    } else if (id === 'trap') {
-      const q = { id: this.ids++, by: b, x: b.x, z: b.z, until: t + a.time };
-      this.traps.push(q);
-      e.id = q.id;
-      e.at = [+b.x.toFixed(2), +b.z.toFixed(2)];
     } else if (id === 'decoy') {
       this.decoys.push({
         id: this.ids++,
@@ -420,6 +415,19 @@ export class Game {
         this.world.push(a);
         this.world.push(b);
       }
+  }
+
+  // sidste ord hvert eneste tick: ingen står i en væg, går gennem en eller kommer ud af buret
+  cage(b) {
+    const w = this.world,
+      s = (b.safe ||= { x: b.x, z: b.z });
+    if (w.touches(b.x, b.z, RULES.radius - 0.1) || !w.sees(s.x, s.z, b.x, b.z)) {
+      b.x = s.x;
+      b.z = s.z;
+      b.vx = b.vz = 0;
+    }
+    s.x = b.x;
+    s.z = b.z;
   }
 
   fly(dt) {
@@ -546,16 +554,5 @@ export class Game {
       }
     }
     this.decoys = this.decoys.filter(on);
-    this.traps = this.traps.filter((q) => {
-      if (!on(q)) {
-        this.say('trap', { id: q.id });
-        return false;
-      }
-      const b = this.bots.find((b) => b !== q.by && b.alive && b.y < 0.3 && dist(b, q) < OPS.trap.r);
-      if (!b) return true;
-      b.slowUntil = t + OPS.trap.hold;
-      this.say('trap', { id: q.id, b: b.id });
-      return false;
-    });
   }
 }

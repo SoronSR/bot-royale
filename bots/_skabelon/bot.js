@@ -8,7 +8,7 @@ export default {
   // Sådan kommer den rundt: walker, wheels, hover, hopper eller spider
   move: 'walker',
 
-  // Det kan den. Du har 10 point: smoke 2, magnet 2, dash 3, radar 3, decoy 3, trap 3, repair 4, blink 5
+  // Det kan den. Du har 10 point: smoke 2, magnet 2, dash 3, radar 3, decoy 3, repair 4, blink 5
   abilities: [],
 
   // Sådan ser den ud. y er op, og z er fremad. Alle bots bliver strakt til 2 meter høje og 1,8 meter brede.

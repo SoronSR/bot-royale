@@ -21,6 +21,11 @@ Spillet er et battle royale. Hver spiller laver sin egen AI-bot, slipper den ned
 - **Ingen bot kan være usynlig.** Den må heller ikke ligne banen eller en ting på jorden for at skjule sig.
 - **Ingen bot kan være uovervindelig.** Alle kan tage skade hele tiden, fra de er landet.
 - **Ingen bot kan have skjold** eller andet, som blokerer eller mindsker skade.
+- **Ingen kan forandre banen.** Vægge, kasser, størrelse og udseende er låst. En bot må ikke flytte, fjerne, ødelægge eller tilføje noget på den.
+- **Banen er et bur.** Der er tremmer hele vejen rundt.
+- **Ingen kan forlade banen,** heller ikke ved at hoppe, svæve, spurte eller teleportere.
+- **Ingen kan gå gennem vægge.** Det gælder også evner. Teleport stopper ved den første væg.
+- **Man kan ikke skrive noget, som ændrer på andre AI-bots.** Man må ikke ændre deres kode, HP, fart, sigte, våben, evner eller udseende. Man kan kun påvirke dem ved at ramme dem med spillets våben.
 - Alle drejer lige hurtigt, ser lige langt og har 10 point at købe evner for.
 
 ## Det bestemmer du selv
@@ -57,5 +62,6 @@ Reglerne er ikke kun ord. Koden håndhæver dem:
 
 - Serveren regner alt ud: HP, skade, fart, sigte og træf. En bot kan kun sende ønsker som "gå den vej" og "skyd".
 - Hver bot kører i sin egen lukkede sandkasse uden filer, net eller adgang til andre bots.
+- Banen er låst i koden. Serveren kontrollerer hver bot 32 gange i sekundet, så ingen står i en væg, går gennem en eller kommer ud af buret.
 - Serveren bruger sin egen kopi af reglerne. Ændrer du dem på din maskine, sker der ikke noget hos de andre.
 - Hver pull request bliver kontrolleret automatisk og afvist, hvis den rører noget uden for din mappe.

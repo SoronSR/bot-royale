@@ -7,7 +7,7 @@ import { Effects } from './effects.js';
 const GUNS = Object.keys(WEAPONS),
   mix = (a, b, k) => a + (b - a) * k,
   turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k,
-  FLAG = { heal: 4, reload: 8, slow: 16, dash: 32, human: 64 },
+  FLAG = { heal: 4, reload: 8, dash: 32, human: 64 },
   BEHIND = 0.14;
 
 export class Show {
@@ -18,18 +18,16 @@ export class Show {
     this.fx = new Effects(this.s);
     this.bots = [];
     this.loot = new Map();
-    this.traps = new Map();
     this.decoys = new Map();
     this.frames = [];
     this.queue = [];
   }
   clear() {
     for (const b of this.bots) this.remove(b);
-    for (const o of [...this.loot.values(), ...this.traps.values()]) o.removeFromParent();
+    for (const o of this.loot.values()) o.removeFromParent();
     for (const d of this.decoys.values()) d.free();
     this.bots = [];
     this.loot.clear();
-    this.traps.clear();
     this.decoys.clear();
     this.frames = [];
     this.queue = [];
@@ -52,7 +50,6 @@ export class Show {
       return { ...q, i, body, kills: m.stats[i][0], place: m.stats[i][1], alive: !m.stats[i][1] || !!m.result, hp: RULES.hp, x: 0, y: 0, z: 0, a: 0, walk: 0, gun: null, pod: null };
     });
     for (const l of m.loot) this.addLoot(l);
-    for (const [id, x, z] of m.traps) this.addTrap(id, x, z);
   }
   addLoot([id, what, x, z]) {
     this.loot.get(id)?.removeFromParent();
@@ -70,12 +67,6 @@ export class Show {
     g.userData.m = m;
     this.loot.set(id, g);
     this.s.add(g);
-  }
-  addTrap(id, x, z) {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(ABILITIES.trap.r, ABILITIES.trap.r * 1.08, 0.05, 40), new THREE.MeshStandardMaterial({ color: '#b6d93a', roughness: 0.15, transparent: true, opacity: 0.8 }));
-    m.position.set(x, 0.04, z);
-    this.traps.set(id, m);
-    this.s.add(m);
   }
   state(m, at) {
     const o = at - m.t;
@@ -123,11 +114,6 @@ export class Show {
         return b && fx.ring(b.x, b.z, 1.6, '#57c84d');
       case 'say':
         return this.on.say(b, e.s);
-      case 'trap':
-        this.traps.get(e.id)?.removeFromParent();
-        this.traps.delete(e.id);
-        if (b) fx.burst(b.x, 0.2, b.z, ['#b6d93a'], 14, 4, 0.16, 0.7);
-        return;
       case 'use':
         if (!b) return;
         if (e.a === 'blink') {
@@ -137,7 +123,6 @@ export class Show {
         } else if (e.a === 'radar') fx.ring(b.x, b.z, 45, '#8cf5ff', 1.3, 1.2);
         else if (e.a === 'magnet') fx.ring(b.x, b.z, ABILITIES.magnet.r, '#ff8fd0', 0.6);
         else if (e.a === 'smoke') fx.smoke(...e.at, ABILITIES.smoke.r, ABILITIES.smoke.time);
-        else if (e.a === 'trap') this.addTrap(e.id, ...e.at);
         else if (e.a === 'dash') fx.burst(b.x, 0.3, b.z, ['#f2f6f5'], 10, 4, 0.14, 0.4);
         return;
       case 'die':
@@ -237,7 +222,6 @@ export class Show {
           q.body.hand.add((q.gun = gun(q.weapon)));
         }
         if (q.flags & FLAG.heal && Math.random() < dt * 14) this.fx.burst(x, q.y + 1.4, z, ['#57c84d'], 1, 2, 0.14, 0.5);
-        if (q.flags & FLAG.slow && Math.random() < dt * 12) this.fx.burst(x, 0.2, z, ['#b6d93a'], 1, 2, 0.13, 0.5);
         if (q.flags & FLAG.dash) this.fx.burst(x, q.y + 0.6, z, [q.spec.color], 1, 1, 0.2, 0.35);
       }
       const seen = new Set();

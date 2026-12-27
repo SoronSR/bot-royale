@@ -61,7 +61,6 @@ export const room = {
       t: r2(g.time),
       bots: this.line.map(({ key, owner, who, spec }) => ({ key, owner, who, spec })),
       loot: g.loot.map((l) => [l.id, l.what, r2(l.x), r2(l.z)]),
-      traps: g.traps.map((q) => [q.id, r2(q.x), r2(q.z)]),
       stats: g.bots.map((b) => [b.kills, b.place]),
       result: g.result,
     });
@@ -81,7 +80,7 @@ export const room = {
               r2(b.angle),
               Math.ceil(b.hp),
               GUNS.indexOf(b.weapons[b.cur].id),
-              (b.healAt || t < b.repairUntil ? 4 : 0) | (b.reloadAt ? 8 : 0) | (t < b.slowUntil ? 16 : 0) | (t < b.dashUntil ? 32 : 0) | (b.pilot ? 64 : 0),
+              (b.healAt || t < b.repairUntil ? 4 : 0) | (b.reloadAt ? 8 : 0) | (t < b.dashUntil ? 32 : 0) | (b.pilot ? 64 : 0),
             ]
           : 0,
       ),
