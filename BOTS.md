@@ -20,7 +20,6 @@ Botten er én fil uden `import`. Den må fylde 64 KB.
 | `move` | Bevægelse, se herunder |
 | `abilities` | Liste med evner for højst 10 point |
 | `design(kit)` | Bygger kroppen |
-| `drop(map)` | Giver `{ x, z }`. Den lander på den ledige plads, der er tættest på. Pladserne ligger i udkanten med præcis lige langt imellem |
 | `start(me, map)` | Kaldes én gang, når en runde starter |
 | `think(me, world)` | Kaldes 16 gange i sekundet og giver det tilbage, botten vil gøre |
 
@@ -69,7 +68,7 @@ Alle starter med en pistol. Resten ligger på banen, og man kan bære to ud over
 | `smg` | 8 | 10 | 30 |
 | `shotgun` | 9 × 7 | 1,1 | 15 |
 | `rifle` | 17 | 5 | 50 |
-| `sniper` | 62 | 0,6 | 80 |
+| `sniper` | 40 | 0,6 | 80 |
 | `rocket` | 55 inden for 1 meter, 35 inden for 2 og 15 inden for 4 | 0,7 | 45 |
 
 ## Det kan `think` give tilbage

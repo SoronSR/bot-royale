@@ -8,7 +8,7 @@ import { random } from '../sim/random.js';
 import { PRELUDE } from './prelude.js';
 import { readSpec } from './spec.js';
 const DATA = JSON.stringify({ WEAPONS: weaponView, ABILITIES, MOVES, RULES }),
-  FN = ['__take', '__drop', '__start', '__think'],
+  FN = ['__take', '__start', '__think'],
   now = () => performance.now();
 
 export class Brain {
@@ -129,9 +129,6 @@ export class Brain {
         this.dead = true;
       }
     }
-  }
-  drop(map) {
-    return this.spec.drops ? this.call('__drop', JSON.stringify(map), LIMITS.start, LIMITS.startMs) : null;
   }
   start(me, map) {
     this.call('__start', JSON.stringify([me, map]), LIMITS.start, LIMITS.startMs);

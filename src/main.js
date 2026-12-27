@@ -29,7 +29,6 @@ let me = 0,
   modelOf = '',
   watch = null, // den bot, kameraet følger
   screen = '',
-  dropEnd = 0,
   match = null, // runden, der vises: { round, goal }
   watched = null, // den, man fulgte i sidste runde
   ends = 0,
@@ -48,7 +47,6 @@ const home = el(
   ),
   left = el('<section class="mine panel"></section>', ui),
   right = el('<section class="folk panel"></section>', ui),
-  drop = el('<div class="dropbar" hidden></div>', ui),
   live = el('<div class="live"><div class="top"></div><ol class="list"></ol><ul class="feed"></ul><div class="log"></div><div class="cam"></div></div>', ui),
   board = el('<section class="score" aria-label="Scoreboard" hidden></section>', ui),
   toast = el('<div class="toast" role="status"></div>', ui),
@@ -64,7 +62,6 @@ const go = (s) => {
   screen = s;
   document.body.dataset.screen = s;
   const narrow = innerWidth < 900;
-  stage.setSpots([]);
   pinned = tab = false;
   board.hidden = true;
   stage.lock = false;
@@ -80,12 +77,6 @@ const go = (s) => {
     stage.scene = stage.shop;
     stage.idle = true;
     stage.look({ x: 0, y: 0.95, z: 0, dist: 6.4, pitch: 0.24, yaw: 0.5 }, true);
-  } else if (s === 'drop') {
-    stage.scene = stage.arena;
-    stage.setMap(lob.map);
-    stage.lid(0);
-    stage.look({ x: 0, y: 0, z: 0, yaw: 0, pitch: 1.565, dist: stage.whole(112) }, true);
-    stage.lock = true;
   } else if (s === 'live') {
     stage.scene = stage.arena;
     stage.idle = false;
@@ -281,7 +272,6 @@ const net = new Net({
     }
   },
   lobby: (m) => {
-    const was = lob?.phase;
     lob = m;
     if (m.phase === 'lobby' || m.phase === 'over') {
       if (m.phase === 'over' && screen === 'live') return; // resultatet står først et øjeblik
@@ -293,15 +283,6 @@ const net = new Net({
       showModel();
       drawLeft();
       drawRight();
-    } else if (m.phase === 'drop') {
-      if (was !== 'drop') {
-        show.clear();
-        tags.innerHTML = '';
-        go('drop');
-        watched = null;
-      }
-      dropEnd = performance.now() + m.left * 1000;
-      drawDrop();
     } else if (screen !== 'live') {
       // kom man ind mellem to runder, venter man på den næste
       if (screen === 'home') $('.top', live).innerHTML = drawLive.h = 'Næste runde starter om lidt';
@@ -329,11 +310,9 @@ const net = new Net({
     show.begin(m);
     logs = [];
     buildLive();
-    // følger den samme som i sidste runde, ellers ens egen
-    const mine = show.bots.find((b) => b.key === watched && b.alive) || show.bots.find((b) => b.owner === me && b.alive),
-      n = ends;
-    follow(null);
-    if (mine) setTimeout(() => n === ends && !watch && screen === 'live' && mine.alive && follow(mine), 2600);
+    // hver runde følger ens egen bot fra start. Har man ingen med, følger man den samme som i sidste runde
+    if (m.round === 1) watched = null;
+    follow(show.bots.find((b) => b.owner === me && b.alive) || show.bots.find((b) => b.key === watched && b.alive) || null);
   },
   state: (m, at) => show.state(m, at),
   result: (m) => end(m),
@@ -419,16 +398,6 @@ const end = ({ L, round, goal, won, last, champ }) => {
     el(`<div class="replay"><b>Sidste drab</b><span>${line(r.kill)}</span></div>`, live);
   }, 700);
 };
-const drawDrop = () => {
-  const s = mySeat();
-  drop.innerHTML = `<b class="sec"></b><p>${s ? (s.slot !== null ? 'Pladsen er valgt. Klik på en anden for at skifte.' : `Klik på den plads, hvor ${esc(s.spec.name)} skal lande.`) : 'Botterne gør sig klar til at lande.'}</p>${s ? '<small>De hvide er ledige. Klikker du ikke, får botten en af dem, der er tilbage.</small>' : ''}`;
-  stage.setSpots(
-    lob.slots.map(([x, z], i) => {
-      const q = lob.seats.find((s) => s.slot === i);
-      return { x, z, color: q?.spec.color, mine: !!q && q.owner === me };
-    }),
-  );
-};
 
 // ---------------------------------------------------------------- klik og filer
 const who = $('.who', home);
@@ -511,10 +480,7 @@ addEventListener('drop', (e) => {
 });
 stage.onclick = (e) => {
   const p = stage.ground(e);
-  if (screen === 'drop' && mySeat()) {
-    const L = lob.slots.map(([x, z], i) => [Math.hypot(x - p.x, z - p.z), i]).sort((a, b) => a[0] - b[0])[0];
-    if (L && L[0] < 6) net.send({ k: 'spot', i: L[1] });
-  } else if (screen === 'live' && !drive.on) {
+  if (screen === 'live' && !drive.on) {
     const b = show.bots.filter((b) => b.alive).sort((a, c) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(c.x - p.x, c.z - p.z))[0];
     if (b && Math.hypot(b.x - p.x, b.z - p.z) < 3.5) follow(b);
   }
@@ -534,11 +500,6 @@ const frame = () => {
     drive.tick(t, dt);
     drawLive();
   } else if (screen === 'lobby') model?.move(t, dt, 0.5 + 0.5 * Math.sin(t * 0.9));
-  else if (screen === 'drop') {
-    const s = Math.max(0, Math.ceil((dropEnd - performance.now()) / 1000));
-    if ($('.sec', drop)) $('.sec', drop).textContent = s;
-  }
-  drop.hidden = screen !== 'drop';
   stage.draw(t, dt);
 };
 go('home');

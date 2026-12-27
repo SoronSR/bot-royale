@@ -2,15 +2,15 @@
 import { RULES, WEAPONS, MOVES, ABILITIES, ZONE, LOOT } from '../rules.js';
 import { random } from './random.js';
 import { makeMap } from './map.js';
-import { World, hitRound, spawnsOf } from './world.js';
+import { World, hitRound, scattered } from './world.js';
 import { readOrder } from './order.js';
 import { selfView, worldView, mapView, gap } from './view.js';
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z),
   OPS = ABILITIES;
 
 export class Game {
-  // entries: [{ spec, brain, slot }]. slot er den plads, ejeren har valgt. brain har start(), drop() og think()
-  constructor(entries, seed, map = 'arena', slots = null) {
+  // entries: [{ spec, brain }]. brain har start() og think()
+  constructor(entries, seed, map = 'arena') {
     this.seed = seed >>> 0;
     this.born = performance.now();
     this.rnd = random(this.seed ^ 0x5eed);
@@ -76,25 +76,8 @@ export class Game {
         path: (x, z) => this.route(b, x, z),
         see: (x, z) => this.world.sees(b.x, b.z, x, z),
       };
-    // først dem, hvis ejer har valgt en plads. Resten får i tilfældig rækkefølge den ledige plads, der er tættest på deres ønske
-    slots ||= spawnsOf(this.world, entries.length);
-    const free = new Set(slots.keys()),
-      land = (b, i) => {
-        free.delete(i);
-        b.x = slots[i].x;
-        b.z = slots[i].z;
-      },
-      rest = [];
-    for (const [i, b] of this.bots.entries()) {
-      const at = entries[i].slot;
-      if (Number.isInteger(at) && free.has(at)) land(b, at);
-      else rest.push([this.rnd(), b]);
-    }
-    for (const [, b] of rest.sort((a, c) => a[0] - c[0])) {
-      const want = b.brain.drop(mv),
-        L = [...free];
-      land(b, Number.isFinite(want?.x) && Number.isFinite(want?.z) ? L.sort((a, c) => dist(slots[a], want) - dist(slots[c], want))[0] : this.rnd.pick(L));
-    }
+    const land = scattered(this.world, this.rnd, this.bots.length, RULES.apart.bots);
+    for (const [i, b] of this.bots.entries()) Object.assign(b, land[i]);
     for (const b of this.bots) b.brain.start(selfView(this, b), mv);
   }
   say(k, o) {
@@ -102,7 +85,7 @@ export class Game {
   }
   scatter() {
     const bag = Object.entries(LOOT).flatMap(([k, c]) => Array(c).fill(k));
-    for (const s of this.map.spots) this.put(this.rnd.pick(bag), s.x, s.z);
+    for (const s of scattered(this.world, this.rnd, this.map.loot, RULES.apart.loot)) this.put(this.rnd.pick(bag), s.x, s.z);
   }
   put(what, x, z, ammo, reserve) {
     const w = WEAPONS[what];

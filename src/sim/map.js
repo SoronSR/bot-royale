@@ -6,9 +6,10 @@ const turned = ([x, z, w, d], k) => {
   for (let i = 0; i < k; i++) [x, z, w, d] = [-z, x, d, w];
   return [x, z, w, d];
 };
-// walls, crates og spots er en fjerdedel af banen. Resten er den samme, drejet 90 grader tre gange
+// walls og crates er en fjerdedel af banen. Resten er den samme, drejet 90 grader tre gange
+// loot er antallet af ting på jorden. De ligger nye steder i hver runde
 // R er afstanden fra midten til kanten. sides er antal sider, og 0 betyder rund
-const make = ({ id, name, text, R, sides, middle, walls, crates, spots }) => ({
+const make = ({ id, name, text, R, sides, middle, walls, crates, loot }) => ({
   id,
   name,
   text,
@@ -20,7 +21,7 @@ const make = ({ id, name, text, R, sides, middle, walls, crates, spots }) => ({
     ...four(walls).map(([x, z, w, d]) => ({ x, z, w, d, h: 2.6 })),
     ...four(crates).map(([x, z, w, d]) => ({ x, z, w, d, h: 0.95, low: true })),
   ],
-  spots: four(spots).map(([x, z]) => ({ x, z })),
+  loot,
 });
 export const MAPS = freeze({
   arena: make({
@@ -42,18 +43,7 @@ export const MAPS = freeze({
       [22, 9, 2, 2],
       [33, 14, 2, 2],
     ],
-    spots: [
-      [6, 4],
-      [12, 9],
-      [15, 18],
-      [21, 18],
-      [31, 4],
-      [25, 28],
-      [27, 13],
-      [36, 10],
-      [8, 27],
-      [10, 35],
-    ],
+    loot: 40,
   }),
   cage: make({
     id: 'cage',
@@ -76,19 +66,7 @@ export const MAPS = freeze({
       [41, 19, 2, 2],
       [5, 37, 2, 2],
     ],
-    spots: [
-      [5, 0],
-      [14, 14],
-      [19, 9],
-      [25, 3],
-      [24, 23],
-      [33, 16],
-      [40, 7],
-      [29, 34],
-      [10, 31],
-      [43, 14],
-      [16, 41],
-    ],
+    loot: 44,
   }),
 });
 export const makeMap = (id = 'arena') => MAPS[id];

@@ -21,7 +21,6 @@ export const RULES = freeze({
   maxBots: 16,
   tick: 1 / 32,
   think: 2, // en bot tænker hvert andet tick, altså 16 gange i sekundet
-  dropTime: 12,
   fallTime: 3.5,
   score: { outlive: 1, kill: 2 },
   // Ingen må campe. Bliver man inden for r meter i mere end time sekunder, koster det HP hvert sekund, til man flytter sig.
@@ -29,6 +28,8 @@ export const RULES = freeze({
   camp: { r: 5, warn: 5, time: 8, damage: 5, ring: 8 },
   // Evner, der sætter noget på banen, virker først wait sekunder efter landing og kun inden for reach meter fra ens egen bot.
   spawn: { wait: 5, reach: 4 },
+  // Hver runde lander bots og ting tilfældige steder på banen med mindst så mange meter imellem sig, hvis der er plads.
+  apart: { bots: 12, loot: 4 },
 });
 
 // Alt her er faste tal. Der er ingen procenter og intet, der ganger skade, HP eller fart op eller ned.
@@ -39,7 +40,7 @@ export const WEAPONS = freeze({
   smg: { name: 'Maskinpistol', damage: 8, rate: 10, mag: 30, reload: 1.7, speed: 50, range: 30, spread: 0.07, pellets: 1, reserve: 90 },
   shotgun: { name: 'Haglgevær', damage: 9, rate: 1.1, mag: 5, reload: 2.3, speed: 42, range: 15, spread: 0.13, pellets: 7, reserve: 20 },
   rifle: { name: 'Riffel', damage: 17, rate: 5, mag: 24, reload: 2.1, speed: 70, range: 50, spread: 0.025, pellets: 1, reserve: 72 },
-  sniper: { name: 'Snigskytteriffel', damage: 62, rate: 0.6, mag: 4, reload: 2.8, speed: 120, range: 80, spread: 0.003, pellets: 1, reserve: 12 },
+  sniper: { name: 'Snigskytteriffel', damage: 40, rate: 0.6, mag: 4, reload: 2.8, speed: 120, range: 80, spread: 0.003, pellets: 1, reserve: 12 },
   rocket: { name: 'Raketstyr', damage: 55, near: [[1, 55], [2, 35], [4, 15]], rate: 0.7, mag: 2, reload: 3, speed: 22, range: 45, spread: 0.01, pellets: 1, reserve: 6, blast: 4 },
 });
 

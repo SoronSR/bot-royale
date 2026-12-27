@@ -275,13 +275,15 @@ export class World {
   }
 }
 
-// Landingspladserne: én til hver bot, i udkanten af banen og med præcis lige langt imellem dem
-export function spawnsOf(world, n) {
-  const ring = (r, turn) => Array.from({ length: n }, (_, i) => ({ x: Math.cos(((i + turn) / n) * Math.PI * 2) * r, z: Math.sin(((i + turn) / n) * Math.PI * 2) * r }));
-  for (let r = world.R - 4; r > world.R - 14; r -= 0.5)
-    for (let k = 0; k < 24; k++) {
-      const L = ring(r, k / 24);
-      if (L.every((p) => !world.blocked(p.x, p.z, 1.2))) return L;
-    }
-  return ring(world.R - 2, 0);
+// n tilfældige, frie steder på banen med mindst gap meter imellem. Er der ikke plads, bliver afstanden mindre
+export function scattered(world, rnd, n, gap) {
+  const L = [],
+    far = world.map.far;
+  for (let tries = 1; L.length < n; tries++) {
+    if (tries % 200 === 0) gap *= 0.8;
+    const x = rnd.in(-far, far),
+      z = rnd.in(-far, far);
+    if (!world.blocked(x, z, 1.2) && L.every((p) => Math.hypot(p.x - x, p.z - z) >= gap)) L.push({ x, z });
+  }
+  return L;
 }

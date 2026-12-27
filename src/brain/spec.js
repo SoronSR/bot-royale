@@ -82,6 +82,5 @@ export function readSpec(raw, notes = []) {
     left,
     parts,
     hand: xyz(raw.hand, 1.4, [0.45, 0.95, 0.3]),
-    drops: !!raw.has.drop,
   };
 }

@@ -82,10 +82,9 @@ function inside() {
         about: b.about,
         parts: parts.slice(0, 200),
         hand: kit.hand,
-        has: { think: typeof b.think === 'function', drop: typeof b.drop === 'function', start: typeof b.start === 'function' },
+        has: { think: typeof b.think === 'function', start: typeof b.start === 'function' },
       });
     },
-    __drop: (s) => out(typeof bot.drop === 'function' ? bot.drop(parse(s)) : null),
     __start: (s) => {
       const [m, map] = parse(s);
       me = m;

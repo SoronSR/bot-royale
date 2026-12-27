@@ -1,14 +1,12 @@
 // Ét rum med alle, der er i det. Kører på serveren. Browserne får kun at vide, hvad der skete.
-// Et menneske kan vælge sin bot og sit landingssted. Alt andet bestemmer spillet.
+// Et menneske kan vælge sin bot. Alt andet bestemmer spillet.
 import { Brain } from '../brain/sandbox.js';
 import { Game } from '../sim/game.js';
 import { MAPS } from '../sim/map.js';
-import { World, spawnsOf } from '../sim/world.js';
 import { banned } from '../ban.js';
 import { RULES, WEAPONS, LIMITS } from '../rules.js';
 const GUNS = Object.keys(WEAPONS),
   r2 = (v) => Math.round(v * 100) / 100,
-  WORLDS = Object.fromEntries(Object.entries(MAPS).map(([id, m]) => [id, new World(m)])),
   GOALS = 10, // så mange runder kan en kamp højst gå til
   PAUSE = 13, // sekunder mellem to runder, så der er tid til at se det sidste drab igen
   DRAWS = 3; // så mange uafgjorte runder i træk stopper kampen
@@ -19,9 +17,9 @@ const send = (to, o) => post({ to, s: JSON.stringify(o) });
 export const room = {
   name: '',
   people: new Map(),
-  seats: new Map(), // nøgle → { key, owner, who, code eller file, spec, slot, points, wins, games }
+  seats: new Map(), // nøgle → { key, owner, who, code eller file, spec, points, wins, games }
   host: 0,
-  phase: 'lobby', // lobby → drop → load → live → (pause → load → live) → over
+  phase: 'lobby', // lobby → load → live → (pause → load → live) → over
   until: 0,
   map: 'arena',
   goal: 1, // så mange runder skal en bot vinde for at vinde kampen
@@ -31,7 +29,6 @@ export const room = {
   line: [], // botterne i den kamp, der kører
   events: [],
   extra: 1,
-  slots: [], // landingspladserne i denne kamp
   manual: false, // må man styre sin egen bot med E? Værten vælger det før kampen
 
   // ---------------------------------------------------------------- fortæl
@@ -39,14 +36,12 @@ export const room = {
     send(to, {
       k: 'lobby',
       phase: this.phase,
-      left: this.phase === 'drop' ? Math.max(0, r2((this.until - performance.now()) / 1000)) : 0,
       host: this.host,
       manual: this.manual,
       map: this.map,
       goal: this.goal,
       people: [...this.people.values()].map((c) => ({ id: c.id, name: c.name })),
-      seats: [...this.seats.values()].map(({ key, owner, who, spec, points, wins, games, slot }) => ({ key, owner, who, spec, points, wins, games, slot: slot ?? null })),
-      slots: this.phase === 'drop' ? this.slots.map((p) => [r2(p.x), r2(p.z)]) : [],
+      seats: [...this.seats.values()].map(({ key, owner, who, spec, points, wins, games }) => ({ key, owner, who, spec, points, wins, games })),
     });
     if (!to)
       post({ info: { hostName: this.people.get(this.host)?.name || '', bots: this.seats.size, phase: this.phase, map: this.map } });
@@ -166,7 +161,7 @@ export const room = {
       const why = banned(spec.name, code);
       if (why) throw new Error(`Botten er forbudt: ${why}. Find på en ny`);
       if (!this.people.has(c.id)) return;
-      if (this.phase === 'drop' || this.phase === 'live') throw new Error('Kampen gik i gang imens. Prøv igen bagefter');
+      if (this.phase !== 'lobby' && this.phase !== 'over') throw new Error('Kampen gik i gang imens. Prøv igen bagefter');
       this.seats.set(key, { points: 0, wins: 0, games: 0, ...old, key, owner, who: owner ? c.name : '', file, code: file ? null : code, spec });
       send(c.id, { k: 'checked', ok: true, key, notes });
       this.lobby();
@@ -178,17 +173,14 @@ export const room = {
   },
 
   // ---------------------------------------------------------------- kampen
-  toDrop() {
-    this.phase = 'drop';
-    this.until = performance.now() + RULES.dropTime * 1000;
+  toStart() {
     this.line = [];
     this.round = this.draws = 0;
-    this.slots = spawnsOf(WORLDS[this.map], this.seats.size);
     for (const s of this.seats.values()) {
-      s.slot = s.run = null;
+      s.run = null;
       s.rounds = 0;
     }
-    this.lobby();
+    void this.toLive();
   },
   async toLive() {
     this.phase = 'load';
@@ -201,7 +193,7 @@ export const room = {
         s.run ??= s.file ? disk.readBot(s.file) : s.code;
         const brain = await Brain.load(s.run, seed + line.length * 977);
         s.spec = brain.spec;
-        E.push({ spec: brain.spec, brain, slot: s.slot });
+        E.push({ spec: brain.spec, brain });
         line.push(s);
       } catch (e) {
         this.note(`${s.spec.name} er ikke med: ${e.message}`);
@@ -216,7 +208,7 @@ export const room = {
     this.line = line;
     this.round++;
     this.events = [];
-    this.g = new Game(E, seed, this.map, this.slots);
+    this.g = new Game(E, seed, this.map);
     this.g.events = [];
     this.phase = 'live';
     this.lobby();
@@ -325,14 +317,6 @@ export function hear({ k, id, name, m }) {
       room.seats.delete(m.key);
       return room.lobby();
     }
-    case 'spot': {
-      const s = room.seats.get(`p${id}`);
-      if (room.phase !== 'drop' || !s || !Number.isInteger(m.i) || !room.slots[m.i]) return;
-      if ([...room.seats.values()].some((q) => q !== s && q.slot === m.i)) return room.no(c, 'Den plads er taget');
-      s.slot = m.i;
-      if ([...room.seats.values()].every((q) => q.slot !== null || !q.owner)) room.until = Math.min(room.until, performance.now() + 1500);
-      return room.lobby();
-    }
     case 'manual':
       if (!boss || !free) return;
       room.manual = m.on === true;
@@ -360,7 +344,7 @@ export function hear({ k, id, name, m }) {
       if (!free) return;
       if (!boss) return room.no(c, 'Kun værten kan starte kampen');
       if (room.seats.size < 2) return room.no(c, 'Der skal være mindst to bots');
-      return room.toDrop();
+      return room.toStart();
     case 'lobby':
       if (boss && room.phase !== 'load') room.toLobby();
       return;
@@ -383,7 +367,7 @@ export function begin(tell, { name, listBots, readBot }) {
     const now = performance.now();
     debt = Math.min(0.25, debt + (now - last) / 1000);
     last = now;
-    if ((room.phase === 'drop' || room.phase === 'pause') && now > room.until) void room.toLive();
+    if (room.phase === 'pause' && now > room.until) void room.toLive();
     if (room.phase !== 'live') {
       debt = 0;
       return;

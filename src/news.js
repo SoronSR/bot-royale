@@ -1,4 +1,38 @@
 // Historikken på forsiden, nyeste først. Tilføj en ny udgave øverst, hver gang spillet bliver udgivet.
+// GAME er det, der er ændret i selve spillet, og NEWS er det, der er nyt om botterne.
+export const GAME = [
+  {
+    v: '0.1.99',
+    day: '27. december 2026',
+    L: [
+      'Alle lander et tilfældigt sted på banen i hver runde. Man vælger ikke længere plads, og kampen starter med det samme.',
+      'Våben, medkits og ammunition ligger nye steder i hver runde.',
+      'Kameraet følger din egen bot, hver gang en runde starter.',
+      'Snigskytteriflen giver 40 i skade. Før var det 62.',
+      'Forsiden viser, hvad der er nyt i selve spillet.',
+    ],
+  },
+  {
+    v: '0.1.59',
+    day: '27. december 2026',
+    L: ['Forsiden viser version, udgivelsestid, de sidste vindere og nyt om botterne.'],
+  },
+  {
+    v: '0.1.24',
+    day: '27. december 2026',
+    L: ['Scoreboard, når man holder Tab nede.', 'Det sidste drab bliver vist igen i slowmotion.', 'Nye regler. Alle gamle bots er slettet.'],
+  },
+  {
+    v: '0.1.13',
+    day: '27. december 2026',
+    L: ['Spillet kan spilles på hjemmesiden.', 'Bedre kamera og en liste over drab.', 'Alle bots bliver scannet for snyd.'],
+  },
+  {
+    v: '0.1.4',
+    day: '27. december 2026',
+    L: ['Ny bane: Fight cage.', 'Kampe med flere runder.', 'Start kampen med J.'],
+  },
+];
 // joke er en sjov tekst om botten, og add er det, der er kommet til. Gør grin med botten, aldrig med den, der har lavet den.
 export const NEWS = [
   {

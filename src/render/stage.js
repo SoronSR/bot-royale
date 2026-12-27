@@ -163,27 +163,7 @@ export class Stage {
     s.add(this.stormWall);
     this.stormWall.renderOrder = 5;
     this.setZone(null);
-    this.spots = new THREE.Group(); // landingspladserne
-    s.add(this.spots);
     return s;
-  }
-  // landingspladserne: hvid er ledig, farvet er taget, og din egen har en ekstra ring
-  setSpots(L) {
-    for (const m of this.spots.children) {
-      m.geometry.dispose();
-      m.material.dispose();
-    }
-    this.spots.clear();
-    for (const { x, z, color, mine } of L) {
-      const c = new THREE.MeshBasicMaterial({ color: color || '#ffffff', polygonOffset: true, polygonOffsetFactor: -4 }),
-        add = (g, m) => {
-          const q = new THREE.Mesh(g.rotateX(-Math.PI / 2), m);
-          q.position.set(x, 0.08, z);
-          this.spots.add(q);
-        };
-      add(color ? new THREE.CircleGeometry(2, 40) : new THREE.RingGeometry(1.4, 2, 40), c);
-      if (mine) add(new THREE.RingGeometry(2.5, 3.1, 48), new THREE.MeshBasicMaterial({ color: '#e5383b' }));
-    }
   }
   // drejeskiven, hvor man ser sin bot før kampen
   makeShop() {
