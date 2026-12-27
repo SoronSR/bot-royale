@@ -2,6 +2,16 @@
 // joke er en sjov tekst om botten, og add er det, der er kommet til. Gør grin med botten, aldrig med den, der har lavet den.
 export const NEWS = [
   {
+    v: '0.1.76',
+    day: '27. december 2026',
+    L: [
+      { name: 'Lortesål', color: '#9fb4bd', joke: 'Er blevet til en grå kasse. Den nægter at udtale sig om hvorfor.', add: 'Opdateret.' },
+      { name: 'Rustflækkeren', color: '#0000ff', joke: 'Var en kanin før. Nu er den tun på dåse. Ingen stiller spørgsmål.', add: 'Nyt udseende som rusten tundåse, kører på hjul og følger efter svækkede fjender.' },
+      { name: 'Hård Banan', color: '#ffd92e', joke: 'Holder pause midt i en duel for at samle ting op. Duellen må vente.', add: 'Henter sniper og liv tæt på under en duel og bliver ved kanten.' },
+      { name: 'Not So Slow', color: '#3fa34d', joke: 'Har lært at holde fast i én ting ad gangen. Hans terapeut er stolt.', add: 'Kører direkte efter en sniper tæt på og holder fast i sit mål.' },
+    ],
+  },
+  {
     v: '0.1.67',
     day: '27. december 2026',
     L: [
