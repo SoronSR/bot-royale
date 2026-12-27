@@ -1,6 +1,6 @@
 export default {
   name: 'Rustflækkeren',
-  about: 'En rusten dåse tun med blåt mærkat.',
+  about: 'En rusten tundåse med en lille raketmotor.',
   color: '#0000ff',
   move: 'wheels',
   abilities: ['blink', 'dash', 'magnet'],
@@ -36,6 +36,7 @@ export default {
           points: shape.map(([x, y]) => [x / 100, y / 100]), thick: 0.018, color: cream
         });
       });
+      if (face === 180) continue; // På bagsiden sidder motoren under teksten.
       const label = kit.group({ turn: [0, face, 0] });
       kit.plate({
         in: label, at: [0, 0.393, 0.858], color: cream, thick: 0.018,
@@ -43,6 +44,35 @@ export default {
           [0.215,0.052],[0.31,0],[0.18,-0.063],[0.03,-0.08],[-0.18,-0.025],[-0.31,-0.1],[-0.27,0]]
       });
       kit.ball({ in: label, at: [0.197, 0.409, 0.874], r: 0.019, color: '#102242' });
+    }
+
+    // Motorens lokale y-akse peger bagud langs dåsens negative z-akse.
+    const motor = kit.group({ at: [0, 0.31, -0.8], turn: [-90, 0, 0] });
+    const iron = { in: motor, color: '#303b4b', metal: 0.85, rough: 0.36 };
+    kit.cylinder({ ...iron, at: [0, 0.045, 0], r: 0.224, h: 0.118, sides: 10 });
+    kit.lathe({ in: motor, ...steel, points: [
+      [0.19,0.095],[0.19,0.13],[0.16,0.14],[0.16,0.24],
+      [0.18,0.25],[0.18,0.28],[0.12,0.32],[0.12,0.36]
+    ] });
+    kit.cylinder({ ...iron, at: [0,0.19,0], r: 0.166, h: 0.078, sides: 24, color: '#cd5521' });
+    for (const side of [-1, 1]) {
+      kit.tube({ ...iron, r: 0.026, color: '#e48b42', points: [
+        [side * 0.32,-0.05,0.06], [side * 0.32,0.09,0.06],
+        [side * 0.25,0.19,0.06], [side * 0.14,0.19,0.06]
+      ] });
+    }
+    kit.cylinder({ in: motor, at: [0,0.34,0], r: 0.131, h: 0.043, sides: 24, color: '#36ceff', glow: 1.4 });
+    kit.lathe({ ...iron, points: [[0.109,0.35],[0.14,0.44],[0.204,0.54],[0.17,0.54],[0.11,0.43]] });
+    kit.lathe({ in: motor, ...steel, points: [[0.19,0.515],[0.214,0.53],[0.214,0.56],[0.17,0.56],[0.17,0.52]] });
+    kit.cylinder({ ...iron, at: [0,0.523,0], r: 0.175, h: 0.04, sides: 24, color: '#101622' });
+    kit.cylinder({ in: motor, at: [0,0.544,0], r: 0.12, h: 0.009, sides: 24, color: '#288dff', glow: 1.5 });
+
+    // Strålen ligger inde i dysen i hvile og pulserer ud bagud under kørsel.
+    const jet = kit.group({ in: motor, at: [0,0.27,0], bob: { by: 0.34, speed: 32, when: 'walk' } });
+    kit.cone({ in: jet, r: 0.114, h: 0.55, sides: 16, color: '#a8faff', glow: 2.4 });
+    for (const side of [-1, 1]) {
+      kit.cone({ in: jet, at: [side * 0.084,0.06,0], r: 0.055, h: 0.38, sides: 10,
+        turn: [0,0,side * 7], color: '#138cff', glow: 1.8 });
     }
 
     // Synlige stykker tun under et halvt åbent låg.
@@ -91,6 +121,7 @@ export default {
   },
 
   start(me, map) {
+    this.celebratedKills = me.kills ?? 0;
     this.walls = map.walls;
     this.wallIndex = -1;
     this.fights = [];
@@ -115,6 +146,7 @@ export default {
     this.seenWeapons = new Map();
     // Våbnenes faste tal fra BOTS.md. Hagl og raketter er angivet
     // ved fuld træffer. Det er spillet, der afgør den faktiske skade.
+    this.weaponRank = { sniper: 6, rifle: 5, smg: 4, shotgun: 3, pistol: 2, rocket: 1 };
     this.guns = {
       pistol:  { damage: 12,    rate: 3.3, range: 34 },
       smg:     { damage: 8,     rate: 10,  range: 30 },
@@ -281,8 +313,9 @@ export default {
 
     const startHunt = e => e.hp > 0 && (e.hp < me.hp || behindEnemy(e)) && safe(e);
 
-    // Sammenlign tiden fra første skud til sidste nødvendige træffer.
-    // Ved samme tid, eller uden et mål, gælder højeste nominelle DPS.
+    // Samme prioritet ved våbenvalg, opsamling og udskiftning.
+    const rank = this.weaponRank;
+    // Skade og skudhastighed bruges stadig til at vurdere duellen.
     const guns = this.guns;
     const dps = id => guns[id].damage * guns[id].rate;
     const shots = (id, enemy) => Math.ceil(enemy.hp / guns[id].damage);
@@ -291,12 +324,6 @@ export default {
       if (enemy.distance > guns[id].range) return Infinity;
       return (shots(id, enemy) - 1) / guns[id].rate;
     }
-    function better(id, other, enemy) {
-      const time = duration(id, enemy);
-      const previous = duration(other, enemy);
-      return time < previous || (time === previous && dps(id) > dps(other));
-    }
-
     // I kamp vælges et ladt våben inden for rækkevidde før et tomt magasin.
     const available = me.weapons.filter(g => g.ammo > 0 || g.reserve > 0);
     function bestWeapon(enemy) {
@@ -305,7 +332,7 @@ export default {
         if (enemy && enemy.distance > guns[gun.id].range) continue;
         if (enemy && best && (gun.ammo > 0) !== (best.ammo > 0)) {
           if (gun.ammo > 0) best = gun;
-        } else if (!best || better(gun.id, best.id, enemy)) {
+        } else if (!best || rank[gun.id] > rank[best.id]) {
           best = gun;
         }
       }
@@ -388,27 +415,26 @@ export default {
     // Inden for 1,8 m kan vi tage udstyret nu. Inden for 5 m ser vi det
     // hele vejen rundt. Begge afstande er fra BOTS.md.
     const pickupRange = 1.8, nearRange = 5, magnetRange = 12;
-    const priority = id => id === 'smg' ? 2 : (id === 'sniper' || id === 'rocket' ? 1 : 0);
     const carried = me.weapons.filter(g => g.id !== 'pistol');
     const slotsFull = carried.length >= 2;
-    const spare = carried.filter(g => !priority(g.id))
-      .reduce((a, b) => !a || dps(b.id) < dps(a.id) ? b : a, null);
-    const hasRocket = carried.some(g => g.id === 'rocket');
+    const hasSniper = carried.some(g => g.id === 'sniper');
+    const spare = carried.reduce((a, b) => !a || rank[b.id] < rank[a.id] ? b : a, null);
     const underFire = incoming || !!attack || this.shooters.size > 0;
     const quiet = !search && !underFire && !this.shotAtOthers.size &&
       !world.enemies.length && !heard.length && !world.shots.length;
 
-    // Vælg efter afstand ved førstehjælp. Sammenlign kun våbental for våben.
+    // Saml op i forbifarten. Ved samme mulighed gælder våbenrækkefølgen.
     function preferPickup(item, other) {
       if (!other) return true;
-      if (item.what === 'medkit' || other.what === 'medkit') return item.distance < other.distance;
-      if (carried.length === 0 || (item.distance <= pickupRange) !== (other.distance <= pickupRange) ||
-          (item.distance <= nearRange) !== (other.distance <= nearRange)) {
-        if (item.distance !== other.distance) return item.distance < other.distance;
+      if ((item.distance <= pickupRange) !== (other.distance <= pickupRange)) {
+        return item.distance <= pickupRange;
       }
-      const rank = priority(item.what);
-      if (rank !== priority(other.what)) return rank > priority(other.what);
-      return rank ? item.distance < other.distance : better(item.what, other.what, null);
+      if (item.what === other.what) return item.distance < other.distance;
+      if (item.what === 'medkit' || other.what === 'medkit') {
+        if (item.what === 'sniper' || other.what === 'sniper') return item.what === 'sniper';
+        return item.distance < other.distance;
+      }
+      return rank[item.what] > rank[other.what];
     }
 
     let pickup = null;
@@ -417,6 +443,7 @@ export default {
     for (const item of world.loot) {
       const medkit = item.what === 'medkit';
       if (!medkit && (!guns[item.what] || item.what === 'pistol')) continue;
+      if (item.what === 'sniper' && hasSniper) continue;
       // Udstyr ved stormkanten kan tages uden at bevæge os ud efter det.
       if (item.distance > pickupRange && (returning || !safe(item))) continue;
       // Under beskydning accepterer vi kun kasser under to meter væk.
@@ -426,12 +453,7 @@ export default {
       // Førstehjælp optager ingen våbenplads.
       if (!medkit && slotsFull) {
         if (carried.some(g => g.id === item.what)) continue;
-        // Behold de foretrukne våben, bortset fra SMG i stedet for raketkaster.
-        if (!spare) {
-          if (item.what !== 'smg' || !hasRocket) continue;
-        } else if (!priority(item.what) && !better(item.what, spare.id, target)) {
-          continue;
-        }
+        if (rank[item.what] <= rank[spare.id]) continue;
       }
       // Magneten kan hente brugbart udstyr uden at vi skal køre efter det.
       // Brug stadig almindelig opsamling, når det ligger inden for 1,8 m.
@@ -466,7 +488,7 @@ export default {
         if (pickup.what === 'medkit' || !slotsFull) {
           action.take = true;
         } else {
-          const replace = spare?.id ?? 'rocket';
+          const replace = spare.id;
           if (me.weapon === replace) action.take = true;
           else if (!focus?.fire) equip = replace;
         }
@@ -524,7 +546,7 @@ export default {
       };
     };
 
-    // Teleportér først. Spurt er kun til dækning og forfølgelse.
+    // Teleportér først. Brug spurt til dækning, forfølgelse eller snigskytteriflen.
     // Blink kan afkortes, mens en spurt skal have plads til alle syv meter.
     const blinkMeters = 9, dashMeters = 7;
     const boostToward = (point, allowDash = false) => {
@@ -744,6 +766,12 @@ export default {
       boost = boostToward(refuge);
     } else if (dodge) {
       boost = boostToward({ x: me.x + dodge.x * blinkMeters, z: me.z + dodge.z * blinkMeters });
+    } else if (seekLoot && pickup?.what === 'sniper' && pickup.distance > pickupRange + maxStep &&
+               !(me.ready.magnet && pickup.distance <= magnetRange)) {
+      // Lad Magnet hente riflen, hvis den kan nå. Ellers må en spurt
+      // højst føre os så langt forbi, at vi stadig kan samle riflen op.
+      const canDash = pickup.distance + pickupRange >= dashMeters;
+      boost = boostToward(pickup, canDash);
     } else if (!crossfire && !collecting && !cover && chase && !mustLeave && (chase.vx || chase.vz) &&
                wallBetween(me, lead(chase))) {
       // Indhent en fjende, der er på vej bag en væg.
@@ -777,6 +805,13 @@ export default {
       this.lastShotAt = null;
       if (lookForShooter) action.aim = attack.angle;
       else if (duel) action.aim = lead(duel);
+    }
+    // Ét nyt drab pr. taleboble, også hvis flere registreres samtidig.
+    if (me.kills > this.celebratedKills) {
+      const lines = ['Læg dig, nob', 'Haha. fuck du stinker', 'Hahah kæmpe noob jo', 'DØ'];
+      const index = Math.floor(random(0, lines.length));
+      action.say = lines[Math.min(index, lines.length - 1)];
+      this.celebratedKills++;
     }
     return action;
   },
