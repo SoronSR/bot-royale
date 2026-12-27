@@ -3,6 +3,7 @@
 // Når han har en sniper, går han efter et drab. Bagefter er det tilbage til væggene.
 const LOW_HP = 60;
 const SMOKE_HP = 20; // under det her kaster han røg og flygter
+const WEAK_HP = 30; // en modstander under det her angriber han med det samme
 const REACH = 1.8; // så tæt på skal man være for at samle op
 const DANGER = 9; // så tæt på en modstander kører han ikke efter liv
 const REMEMBER = 3; // sekunder, han husker, hvor en modstander var
@@ -202,9 +203,15 @@ export default {
     // Radaren viser alle bots, så han springer sig selv over
     if (world.radar && world.radar.length) this.scan = world.radar.filter((b) => distance(me, b) > 1.5);
 
+    // Alt, der ligger ude i stormen, findes ikke for ham
+    const inStorm = (p) => distance(p, world.zone) >= world.zone.r;
+    const loot = world.loot.filter((l) => !inStorm(l));
+    if (this.medkit && inStorm(this.medkit)) this.medkit = null;
+    if (this.sniper && inStorm(this.sniper)) this.sniper = null;
+
     // Står han fast ved en ting, så glem den
-    if (me.still > 7) for (const l of world.loot) if (l.distance < 5) this.skip[l.id] = true;
-    const kit = world.loot.find((l) => l.what === 'medkit' && !this.skip[l.id]);
+    if (me.still > 7) for (const l of loot) if (l.distance < 5) this.skip[l.id] = true;
+    const kit = loot.find((l) => l.what === 'medkit' && !this.skip[l.id]);
     if (kit) this.medkit = { x: kit.x, z: kit.z };
     else if (this.medkit && (distance(me, this.medkit) < REACH || me.still > 7)) this.medkit = null;
 
@@ -237,7 +244,7 @@ export default {
     // Saml op, hvad han kører forbi. Han kan bære to våben ud over pistolen.
     const room = me.weapons.length < 3;
     const owns = (what) => me.weapons.some((w) => w.id === what);
-    const sniper = world.loot.find((l) => l.what === 'sniper' && !this.skip[l.id]);
+    const sniper = loot.find((l) => l.what === 'sniper' && !this.skip[l.id]);
     // En sniper uden skud tæller ikke. Så skal han finde en ny.
     const armed = me.weapons.some((w) => w.id === 'sniper' && w.ammo + w.reserve > 0);
     if (armed) this.sniper = null;
@@ -247,7 +254,7 @@ export default {
     if (this.sniper && me.still > 7) this.sniper = null;
 
     const wanted = (l) => (l.what === 'sniper' && !armed) || l.what === 'medkit' || l.what === 'ammo' || (room && !owns(l.what));
-    if (world.loot.some((l) => wanted(l) && l.distance < REACH)) todo.take = true;
+    if (loot.some((l) => wanted(l) && l.distance < REACH)) todo.take = true;
 
     // Skyd på en fjende, der er inden for våbnets rækkevidde. Giver true, når han skyder.
     const shoot = (enemy) => {
@@ -272,10 +279,10 @@ export default {
       const drift = same ? { x: x - last.x, z: z - last.z } : { x: 0, z: 0 };
       this.lastAim = { id: enemy.id, weapon: me.weapon, time: world.time, x, z };
 
-      // Han skyder kun, når løbet peger højst 25 cm forkert, og der er frit både til
+      // Han skyder kun, når løbet peger højst 45 cm forkert, og der er frit både til
       // modstanderen og til det sted, skuddet skal ramme
       const reach = Math.hypot(x, z);
-      const onTarget = Math.abs(turnTo(angleTo(point))) * reach < 0.25;
+      const onTarget = Math.abs(turnTo(angleTo(point))) * reach < 0.45;
       const inRange = Math.max(reach, enemy.distance) <= WEAPONS[me.weapon].range;
       todo.fire = gun === me.weapon && me.canFire && onTarget && inRange && canSee(enemy) && canSee(point);
       // Indtil da sigter han foran, så løbet er på plads næste gang
@@ -283,9 +290,32 @@ export default {
       return todo.fire;
     };
 
+    // Fra den ene side til den anden foran modstanderen. Han vender, når noget spærrer.
+    const attack = (enemy) => {
+      this.cover = null;
+      this.hop = null;
+      this.peek = null;
+      this.targetId = enemy.id;
+      shoot(enemy);
+      if (me.blocked && !this.wasBlocked) this.side = -this.side;
+      this.wasBlocked = me.blocked;
+      todo.move = around(enemy, this.side);
+    };
+
+    // En modstander under 30 HP, som et af hans våben kan nå
+    const longest = Math.max(0, ...me.weapons.filter((w) => w.ammo + w.reserve > 0).map((w) => WEAPONS[w.id].range));
+    const weak = world.enemies.find((e) => e.hp < WEAK_HP && e.distance <= longest);
+
     // Ud af stormen først
     if (!world.zone.inside) {
       skate(world.zone);
+      if (weak || world.enemies[0]) shoot(weak || world.enemies[0]);
+      return todo;
+    }
+
+    // Er en modstander svag, så glem alt andet
+    if (weak) {
+      attack(weak);
       return todo;
     }
 
@@ -405,6 +435,8 @@ export default {
       // Hele banen rundt uden at finde noget: find en modstander og en væg
       else if (!smoke && lapped && this.seen && peekFromWall(this, me, world, todo, skate, shoot)) return todo;
       hunt(this.medkit);
+      // Han skyder også på vej efter liv, men ikke når han flygter om bag en væg
+      if (world.enemies[0] && !this.cover) shoot(world.enemies[0]);
       if (smoke) todo.use = 'smoke';
       return todo;
     }
@@ -415,23 +447,14 @@ export default {
 
     // Han har en sniper: gå efter et drab
     if (armed && enemy) {
-      this.cover = null;
-      this.hop = null;
-      shoot(enemy);
-      if (enemy.distance > WEAPONS.sniper.range) {
-        todo.move = goTo(enemy);
-      } else {
-        // Fra den ene side til den anden. Han vender, når noget spærrer.
-        if (me.blocked && !this.wasBlocked) this.side = -this.side;
-        todo.move = around(enemy, this.side);
-      }
-      this.wasBlocked = me.blocked;
+      attack(enemy);
+      if (enemy.distance > WEAPONS.sniper.range) todo.move = goTo(enemy);
       return todo;
     }
 
     // Ellers langs væggene efter en sniper, så liv, så et andet våben.
     // Han skyder på dem, han møder, men bliver ved med at køre.
-    const other = world.loot.find((l) => l.what !== 'medkit' && l.what !== 'ammo' && wanted(l) && !this.skip[l.id]);
+    const other = loot.find((l) => l.what !== 'medkit' && l.what !== 'ammo' && wanted(l) && !this.skip[l.id]);
     hunt(this.sniper || this.medkit || (other ? { x: other.x, z: other.z } : null));
     if (enemy) shoot(enemy);
     return todo;
