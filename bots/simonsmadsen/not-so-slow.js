@@ -9,7 +9,7 @@ const KEEP_AWAY = 50; // så langt fra modstandere holder han sig, når han har 
 const JIGGLE = 0.5; // meter frem og tilbage, mens han skyder
 const SECTOR = Math.PI / 4; // så langt til hver side tæller en modstander med i en flugtretning
 const AHEAD = 1.5; // sekunder, han ser fremad, før han kigger sig omkring igen
-const CLOSE = 15; // så tæt på løber eller kæmper han, når han har en sniper
+const CLOSE = 50; // så tæt på søger han skjul, mens han skyder, når han har en sniper
 const MAGNET = 12; // så langt rækker magneten
 const NEAR = 15; // en sniper så tæt på kører han direkte efter
 const DANGER = 15; // så tæt på en modstander kører han ikke efter liv
@@ -94,6 +94,7 @@ function peekFromWall(bot, me, world, todo, skate, shoot, dance) {
   if (!peek.out) {
     skate(peek.spot);
     todo.aim = bot.seen;
+    if (world.enemies[0]) shoot(world.enemies[0]);
     if (distance(me, peek.spot) < 1.5) peek.out = true;
     return true;
   }
@@ -303,19 +304,21 @@ export default {
     // Skyd på en fjende, der er inden for våbnets rækkevidde. Giver true, når han skyder.
     // Med only bruger han kun det våben.
     const shoot = (enemy, only) => {
+      // Våben med skud i går forud, så han ikke står og lader, mens han kan skyde.
       // Sniper først. Ellers beholder han sit våben, så længe det rækker.
       const loaded = me.weapons.filter((w) => w.ammo + w.reserve > 0);
-      const reaches = loaded.filter((w) => w.id !== 'pistol' && WEAPONS[w.id].range >= enemy.distance);
+      const reaches = (w) => WEAPONS[w.id].range >= enemy.distance;
+      const choose = (list) =>
+        list.find((w) => w.id === 'sniper') ||
+        list.find((w) => w.id === me.weapon && w.id !== 'pistol') ||
+        list.find((w) => w.id !== 'pistol') ||
+        list[0];
       const best =
         loaded.find((w) => w.id === only) ||
-        loaded.find((w) => w.id === 'sniper') ||
-        reaches.find((w) => w.id === me.weapon) ||
-        reaches[0] ||
-        loaded.find((w) => w.id === 'pistol');
+        choose(loaded.filter((w) => w.ammo > 0 && reaches(w))) ||
+        choose(loaded.filter(reaches)) ||
+        loaded[0];
       const gun = best ? best.id : me.weapon;
-      if (gun !== me.weapon) todo.weapon = gun;
-      if (me.ammo === 0) todo.reload = true;
-
       // Hvor meget sigtepunktet har flyttet sig, set fra ham selv, siden sidste gang
       const point = lead(enemy);
       const x = point.x - me.x;
@@ -325,12 +328,15 @@ export default {
       const drift = same ? { x: x - last.x, z: z - last.z } : { x: 0, z: 0 };
       this.lastAim = { id: enemy.id, weapon: me.weapon, time: world.time, x, z };
 
-      // Han skyder kun, når løbet peger højst 45 cm forkert, og der er frit både til
+      // Han skyder kun, når løbet peger højst 1 meter forkert, og der er frit både til
       // modstanderen og til det sted, skuddet skal ramme
       const reach = Math.hypot(x, z);
-      const onTarget = Math.abs(turnTo(angleTo(point))) * reach < 0.45;
+      const onTarget = Math.abs(turnTo(angleTo(point))) * reach < 1;
       const inRange = Math.max(reach, enemy.distance) <= WEAPONS[me.weapon].range;
-      todo.fire = gun === me.weapon && me.canFire && onTarget && inRange && canSee(enemy) && canSee(point);
+      todo.fire = me.canFire && onTarget && inRange && canSee(enemy) && canSee(point);
+      // Han skyder med det, han har i hånden, og skifter eller lader kun, når han ikke kan skyde nu
+      if (!todo.fire && gun !== me.weapon) todo.weapon = gun;
+      else if (!todo.fire && me.ammo === 0) todo.reload = true;
       // Indtil da sigter han foran, så løbet er på plads næste gang
       todo.aim = todo.fire ? point : { x: point.x + drift.x, z: point.z + drift.z };
       return todo.fire;
@@ -394,23 +400,12 @@ export default {
       todo.aim = { x: me.x + Math.cos(angle) * 5, z: me.z + Math.sin(angle) * 5 };
     };
 
-    // Helt tæt på: et våben, der er klar nu, så han ikke står og venter på at lade sniperen
-    const closeGun = (enemy) => {
-      const ready = me.weapons.filter((w) => w.ammo > 0 && WEAPONS[w.id].range >= enemy.distance);
-      const best =
-        ready.find((w) => w.id === me.weapon && w.id !== 'sniper' && w.id !== 'pistol') ||
-        ready.find((w) => w.id !== 'sniper' && w.id !== 'pistol') ||
-        ready.find((w) => w.id === 'sniper') ||
-        ready[0];
-      return best && best.id;
-    };
-
     const attack = (enemy, keepAway = armed) => {
       this.cover = null;
       this.fleeing = false;
       this.hop = null;
       this.peek = null;
-      shoot(enemy, enemy.distance < CLOSE ? closeGun(enemy) : undefined);
+      shoot(enemy);
       todo.move = dance(enemy, keepAway);
     };
 
@@ -420,6 +415,18 @@ export default {
       if (!canSee(enemy) || enemy.distance > WEAPONS[me.weapon].range) return;
       jiggle(enemy);
       todo.move = mix(todo.move, hard(around(enemy, this.side)));
+    };
+
+    // Ingen at skyde på: gør sniperen klar til næste gang
+    if (armed && !world.enemies.length) {
+      const own = me.weapons.find((w) => w.id === 'sniper');
+      if (me.weapon !== 'sniper') todo.weapon = 'sniper';
+      else if (own.ammo === 0) todo.reload = true;
+    }
+    // Han skyder altid, når han kan se nogen, også på flugt og på vej efter ting
+    const alwaysShoot = () => {
+      const target = world.enemies.find((e) => e.distance <= WEAPONS[me.weapon].range) || world.enemies[0];
+      if (target) shoot(target);
     };
 
     // En modstander under 30 HP, som et af hans våben kan nå
@@ -465,6 +472,7 @@ export default {
       const last = this.known[this.lock.id];
       if (!inStorm(last)) {
         skate(last);
+        alwaysShoot();
         return todo;
       }
       this.lock = null;
@@ -582,7 +590,8 @@ export default {
     // Har han mistet liv, stikker han af med det samme. Under 40 HP kaster han også røg.
     const smoke = me.hp < SMOKE_HP && me.ready.smoke;
     const reached = this.cover && distance(me, this.cover) < 1.5;
-    // Har han en sniper, og er en modstander helt tæt på, løber han også. Kan han ikke komme væk, kæmper han.
+    // Har han en sniper, og er en modstander under 50 meter væk, søger han også skjul og skyder imens.
+    // Kan han ikke komme væk, kæmper han.
     const close = armed && world.enemies[0] && world.enemies[0].distance < CLOSE;
 
     // Går han i stå under flugten, opgiver han den og kæmper i stedet.
@@ -604,14 +613,16 @@ export default {
     }
     if (smoke) todo.use = 'smoke';
     if (this.fleeing) {
-      if (me.medkits > 0 && me.hp < LOW_HP) todo.heal = true;
+      // Han heler først, når ingen kan ses, for ellers skal han skyde
+      if (me.medkits > 0 && me.hp < LOW_HP && !world.enemies.length) todo.heal = true;
       hunt(null);
+      alwaysShoot();
       if (smoke) todo.use = 'smoke';
       return todo;
     }
 
     if (close) {
-      attack(world.enemies[0], false);
+      attack(world.enemies[0]);
       return todo;
     }
 
@@ -632,9 +643,10 @@ export default {
     if (me.hp < LOW_HP || this.recover) {
       // En sniper tæt på tager han med, også når han mangler liv
       if (me.medkits > 0 || this.cover || sniperNear) {
-        if (me.medkits > 0) todo.heal = true;
+        if (me.medkits > 0 && !world.enemies.length) todo.heal = true;
         hunt(me.medkits > 0 ? this.sniper : this.medkit);
-        if (!this.cover && !sniperNear) lookAround(todo.aim);
+        if (world.enemies.length) alwaysShoot();
+        else if (!this.cover && !sniperNear) lookAround(todo.aim);
         return todo;
       }
       const life = this.medkit || this.sniper;
@@ -642,9 +654,9 @@ export default {
       // Hele banen rundt uden at finde noget: find en modstander og en væg
       else if (lapped && this.seen && peekFromWall(this, me, world, todo, skate, shoot, dance)) return todo;
       hunt(life);
-      // Han skyder også på vej efter liv, men ikke når han flygter om bag en væg
-      if (world.enemies[0] && !this.cover) shootOnTheMove(world.enemies[0]);
-      else if (!this.cover) lookAround(todo.aim);
+      if (this.cover) alwaysShoot();
+      else if (world.enemies[0]) shootOnTheMove(world.enemies[0]);
+      else lookAround(todo.aim);
       return todo;
     }
 
@@ -673,9 +685,9 @@ export default {
     // Ellers langs væggene efter en sniper, så liv, så et andet våben.
     // Han skyder på dem, han møder, men bliver ved med at køre.
     hunt(this.sniper || this.medkit || this.weapon);
-    if (sniperNear) return todo;
-    if (enemy) shootOnTheMove(enemy);
-    else if (!this.cover) lookAround(todo.aim);
+    if (sniperNear || this.cover) alwaysShoot();
+    else if (enemy) shootOnTheMove(enemy);
+    else lookAround(todo.aim);
     return todo;
   },
 };
