@@ -171,9 +171,9 @@ export default {
     // Find først det indkommende skud, der vil krydse vores hitbox tidligst.
     // Sammenlign også med vores egen bevægelse, når vi allerede er på vej.
     let dodge = null;
+    let incoming = false;
     let firstHit = Infinity;
     for (const shot of world.shots) {
-      if (returning) break;
       const dx = me.x - shot.x, dz = me.z - shot.z;
       const vx = shot.vx - me.vx, vz = shot.vz - me.vz;
       const speed = Math.hypot(vx, vz);
@@ -182,6 +182,8 @@ export default {
       if (time <= 0 || time >= firstHit) continue;
       const offset = (dz * vx - dx * vz) / speed;
       if (Math.abs(offset) > (shot.rocket ? 4 : radius)) continue;
+      incoming = true;
+      if (returning) break;
 
       // Gå på tværs af skudlinjen, på den side vi er tættest på.
       const side = offset < 0 ? -1 : 1;
@@ -277,7 +279,7 @@ export default {
     const behindEnemy = (enemy, point = me) =>
       (point.x - enemy.x) * Math.cos(enemy.angle) + (point.z - enemy.z) * Math.sin(enemy.angle) < 0;
 
-    const huntable = e => e.hp > 0 && (e.hp < me.hp || behindEnemy(e)) && safe(e);
+    const startHunt = e => e.hp > 0 && (e.hp < me.hp || behindEnemy(e)) && safe(e);
 
     // Sammenlign tiden fra første skud til sidste nødvendige træffer.
     // Ved samme tid, eller uden et mål, gælder højeste nominelle DPS.
@@ -347,23 +349,25 @@ export default {
         } else if (candidate.enemy.hp < focus.enemy.hp) focus = candidate;
       }
     }
+    // Lavere HP eller ryggen til starter jagten. En ændring i HP under
+    // jagten må ikke få os til at slippe et levende mål i sikker zone.
+    const previous = this.hunt;
+    const seen = previous && world.enemies.find(e => e.id === previous.id);
+    const tracked = seen && seen.hp > 0 && safe(seen) ? seen : null;
+    if (tracked) focus = options.find(c => c.enemy.id === tracked.id) ?? focus;
     if (shooter) focus = current && current.time < shooter.time ? current : shooter;
     const weapon = focus?.id ?? bestWeapon(null) ?? me.weapon;
     const target = focus?.enemy;
-    // Følg en svagere fjende eller en med ryggen til. Husk kun, hvad vi
-    // faktisk har set. Et mål, der er forsvundet, kan aldrig udløse et skud.
-    const previous = this.hunt;
-    const seen = previous && world.enemies.find(e => e.id === previous.id);
-    const quarry = target && huntable(target) ? target :
-      (seen && huntable(seen) ? seen : world.enemies.find(huntable));
+    // Et forsvundet mål kan give en søgeretning, aldrig et skud.
+    const quarry = tracked ?? (target && startHunt(target) ? target : world.enemies.find(startHunt));
     let search = null;
     if (quarry) {
       this.hunt = {
         id: quarry.id, x: quarry.x, z: quarry.z, vx: quarry.vx, vz: quarry.vz,
-        hp: quarry.hp, back: behindEnemy(quarry), time: world.time, kills: me.kills
+        time: world.time, kills: me.kills
       };
     } else if (previous) {
-      if (seen || me.kills !== previous.kills || (!previous.back && previous.hp >= me.hp)) {
+      if (seen || me.kills !== previous.kills) {
         this.hunt = null;
       } else {
         // Fortsæt i den sidst observerede bevægelsesretning. Hvis vi er
@@ -381,7 +385,7 @@ export default {
     const duel = aggressor ?? quarry ?? (world.enemies.length === 1 ? world.enemies[0] : null);
     const lookForShooter = attack && attack.id == null && !aggressor && !target;
 
-    // Inden for 1,8 m kan vi tage våbnet nu. Inden for 5 m ser vi det
+    // Inden for 1,8 m kan vi tage udstyret nu. Inden for 5 m ser vi det
     // hele vejen rundt. Begge afstande er fra BOTS.md.
     const pickupRange = 1.8, nearRange = 5;
     const priority = id => id === 'smg' ? 2 : (id === 'sniper' || id === 'rocket' ? 1 : 0);
@@ -390,13 +394,14 @@ export default {
     const spare = carried.filter(g => !priority(g.id))
       .reduce((a, b) => !a || dps(b.id) < dps(a.id) ? b : a, null);
     const hasRocket = carried.some(g => g.id === 'rocket');
-    const quiet = !search && !attack && !this.shooters.size && !this.shotAtOthers.size &&
+    const underFire = incoming || !!attack || this.shooters.size > 0;
+    const quiet = !search && !underFire && !this.shotAtOthers.size &&
       !world.enemies.length && !heard.length && !world.shots.length;
 
-    // Tag det nærmeste første våben. Ved opgraderinger går et våben
-    // i opsamlingsafstand forud for et længere væk, også en fjern SMG.
+    // Vælg efter afstand ved førstehjælp. Sammenlign kun våbental for våben.
     function preferPickup(item, other) {
       if (!other) return true;
+      if (item.what === 'medkit' || other.what === 'medkit') return item.distance < other.distance;
       if (carried.length === 0 || (item.distance <= pickupRange) !== (other.distance <= pickupRange) ||
           (item.distance <= nearRange) !== (other.distance <= nearRange)) {
         if (item.distance !== other.distance) return item.distance < other.distance;
@@ -409,13 +414,18 @@ export default {
     let pickup = null;
     const nearby = [];
     for (const item of world.loot) {
-      if (!guns[item.what] || item.what === 'pistol') continue;
-      // Vi kan tage et våben ved stormkanten uden at bevæge os ud efter det.
+      const medkit = item.what === 'medkit';
+      if (!medkit && (!guns[item.what] || item.what === 'pistol')) continue;
+      // Udstyr ved stormkanten kan tages uden at bevæge os ud efter det.
       if (item.distance > pickupRange && (returning || !safe(item))) continue;
-      if (!quiet && item.distance > nearRange) continue;
+      // Under beskydning accepterer vi kun kasser under to meter væk.
+      // Vi skal stadig helt ind på 1,8 m, før spillet kan samle dem op.
+      if (medkit && underFire && item.distance >= 2) continue;
+      const seekKit = medkit && (item.distance < 2 || (!underFire && !search && !duel));
+      if (!quiet && !seekKit && item.distance > nearRange) continue;
 
-      // Kræv kun en opgradering, når begge pladser er optaget.
-      if (slotsFull) {
+      // Førstehjælp optager ingen våbenplads.
+      if (!medkit && slotsFull) {
         if (carried.some(g => g.id === item.what)) continue;
         // Behold de foretrukne våben, bortset fra SMG i stedet for raketkaster.
         if (!spare) {
@@ -424,14 +434,13 @@ export default {
           continue;
         }
       }
-      if (!quiet && item.distance > pickupRange) nearby.push(item);
+      if (!quiet && !seekKit && item.distance > pickupRange) nearby.push(item);
       else if (preferPickup(item, pickup)) pickup = item;
     }
 
-    // Kun i ro må våbnet blive et selvstændigt mål. Glem også en
-    // tidligere rute, så den ikke trækker os ud af dækning ved kontakt.
+    // Glem våbenruten ved kontakt, så den ikke trækker os ud af dækning.
     const remembered = this.weaponGoal;
-    if (!quiet || returning || slotsFull || pickup?.distance <= pickupRange) {
+    if (!quiet || returning || slotsFull || pickup?.what === 'medkit' || pickup?.distance <= pickupRange) {
       this.weaponGoal = null;
     } else if (pickup) {
       this.weaponGoal = { x: pickup.x, z: pickup.z, count: carried.length };
@@ -439,18 +448,23 @@ export default {
         distance(me, remembered) <= nearRange || Math.abs(turnTo(angleTo(remembered))) <= 2.4 / 2)) {
       this.weaponGoal = null;
     }
-    const lootGoal = quiet && !returning ? (pickup ?? this.weaponGoal) : null;
+    const seekMedkit = pickup?.what === 'medkit' && pickup.distance > pickupRange;
+    const lootGoal = !returning && (quiet || seekMedkit) ? (pickup ?? this.weaponGoal) : null;
 
     // Med en ledig plads kan vi bede om opsamling og skud samtidig.
     // Ved et bytte må et andet våben tættere på ikke ende i den forkerte plads.
     let equip = weapon;
     if (pickup && pickup.distance <= pickupRange) {
-      if (!slotsFull) {
-        action.take = true;
-      } else if (!world.loot.some(item => guns[item.what] && item.distance < pickup.distance)) {
-        const replace = spare?.id ?? 'rocket';
-        if (me.weapon === replace) action.take = true;
-        else if (!focus?.fire) equip = replace;
+      const closerGun = slotsFull && world.loot.some(item =>
+        guns[item.what] && item.distance < pickup.distance);
+      if (!closerGun) {
+        if (pickup.what === 'medkit' || !slotsFull) {
+          action.take = true;
+        } else {
+          const replace = spare?.id ?? 'rocket';
+          if (me.weapon === replace) action.take = true;
+          else if (!focus?.fire) equip = replace;
+        }
       }
       if (action.take) equip = me.weapon;
     }
@@ -618,16 +632,18 @@ export default {
     // Samme duel får højst ét sekund i alt til at nå dækning.
     // Et nyt kald til think må ikke starte fristen forfra.
     let cover = null;
-    const seekWeapon = lootGoal && !crossfire && !returning && !dodge && safe(lootGoal) &&
+    const seekLoot = lootGoal && !crossfire && !returning && !dodge && safe(lootGoal) &&
       (!behind || distance(this.areaStart, lootGoal) > 5);
-    if (seekWeapon) {
+    if (seekLoot) {
       action.move = goTo(lootGoal);
       action.aim = lootGoal;
     } else if (search && !returning && !dodge && !mustLeave && !lookForShooter) {
       action.move = distance(me, search) <= radius ? toward(search) : goTo(search);
       action.aim = search;
     } else if (!returning && !dodge && duel && !mustLeave) {
-      if (!behind && (crossfire || (!behindEnemy(duel) && losingDuel(duel)))) {
+      const keepChasing = duel.id === tracked?.id && me.hp <= duel.hp;
+      const seekCover = crossfire || (!keepChasing && !behindEnemy(duel) && losingDuel(duel));
+      if (!behind && seekCover) {
         this.coverUntil ??= world.time + 1;
         if (world.time < this.coverUntil && !me.blocked) {
           cover = quickCover(crossfire ? shooters : [duel], this.coverUntil - world.time);
@@ -679,7 +695,7 @@ export default {
       delete action.move;
     }
 
-    // Ved kontakt følger vi den valgte rute. Et våben lidt ved siden af
+    // Ved kontakt følger vi den valgte rute. Udstyr lidt ved siden af
     // kan nås ved at forskyde passagen højst ét normalt skridt sidelæns.
     let passing = null;
     if (nearby.length && !pickup && action.move && !crossfire && !cover && !dodge &&
@@ -708,6 +724,12 @@ export default {
       }
     }
 
+    // Hold heal aktiv i hele spillets behandlingstid. Stop i samme
+    // beslutning ved beskydning eller et frit skud med eget våben.
+    if (me.hp < 100 && (me.medkits > 0 || me.healing) && !underFire && !focus?.fire) {
+      action.heal = true;
+    }
+
     // Undvig skud, kom ud af stormen og nå dækning uden at opgive et frit skud.
     let boost = cover?.boost;
     const chase = target ?? duel;
@@ -722,7 +744,7 @@ export default {
       // Indhent en fjende, der er på vej bag en væg.
       const end = boostToward(chase, true);
       if (end && distance(end, chase) < chase.distance && !wallBetween(end, chase)) boost = end;
-    } else if (me.ready.blink && !chase && !search && !lookForShooter && !collecting) {
+    } else if (me.ready.blink && !chase && !search && !lookForShooter && !collecting && !action.heal) {
       // Skift retning frem og tilbage mellem kampene. Hold afstand til kendte kampe.
       const angle = this.returnAngle ?? random(0, 2 * Math.PI);
       const meters = random(1, 5);
