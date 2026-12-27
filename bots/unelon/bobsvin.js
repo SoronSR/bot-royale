@@ -1,6 +1,6 @@
 // Bobsvin: en øl i en grøn dåse, som skyder den fjende, den ser.
 // Den samler våben, ammunition og førstehjælp op, holder sig i den sikre zone og drejer rundt for at finde fjender.
-// I kamp svæver den uforudsigeligt sidelæns. Dash og Blink skiftes, så en af dem så vidt muligt altid er klar.
+// I kamp kører den uforudsigeligt sidelæns. Dash og Blink skiftes, så en af dem så vidt muligt altid er klar.
 const LOW = 50; // ved så mange HP bruger den førstehjælp
 const BEST = ['sniper', 'smg']; // de våben, den helst vil have
 const NEAR = 6; // tættere på end det tager den maskinpistolen
@@ -11,8 +11,8 @@ export default {
   about: 'En øl i en grøn dåse',
   color: '#1f9d3a',
 
-  move: 'hover',
-  abilities: ['magnet', 'dash', 'blink'],
+  move: 'wheels',
+  abilities: ['smoke', 'dash', 'blink'],
 
   // En grøn dåse
   design(kit) {
@@ -30,6 +30,7 @@ export default {
     this.side = random(0, 1) < 0.5 ? 1 : -1; // vejen rundt om fjenden
     this.flip = 0; // hvornår den skifter side igen
     this.near = false; // er fjenden tæt på?
+    this.trail = null; // der, hvor den sidst så eller hørte en fjende
   },
 
   think(me, world) {
@@ -41,6 +42,7 @@ export default {
     const stuck = (me.blocked || me.still > 2) && world.time - this.turned > 1;
     if (stuck) this.turned = world.time;
 
+    this.track(me, world, enemy);
     if (enemy) this.shoot(me, enemy, out);
 
     if (distance(me, ring) > ring.r) {
@@ -67,6 +69,17 @@ export default {
     return out;
   },
 
+  // Husker, hvor den sidst så en fjende. Ser den ingen, følger den det nærmeste skud, den kan høre
+  track(me, world, enemy) {
+    if (enemy) {
+      this.trail = { x: enemy.x, z: enemy.z };
+      return;
+    }
+    const heard = world.sounds.filter((q) => q.distance > RULES.near).sort((a, b) => a.distance - b.distance)[0];
+    if (heard) this.trail = { x: me.x + Math.cos(heard.angle) * heard.distance, z: me.z + Math.sin(heard.angle) * heard.distance };
+    else if (this.trail && distance(me, this.trail) < RULES.near) this.trail = null;
+  },
+
   // Sidelæns rundt om fjenden. Den skifter side på tilfældige tidspunkter, men ikke når den har været for længe samme sted
   sideways(me, world, enemy) {
     if (world.time > this.flip && (me.blocked || me.still < 3)) {
@@ -80,6 +93,9 @@ export default {
   ability(me, world, enemy, ring, heal) {
     const to = (id, dir, far) => ({ id, x: me.x + dir.x * far, z: me.z + dir.z * far });
     const shot = world.shots.find((q) => this.hitsMe(me, q));
+
+    // Røg, når den bliver beskudt og har under halvdelen af sit liv
+    if ((shot || world.hits.length) && me.hp < RULES.hp / 2 && me.ready.smoke) return { id: 'smoke', x: me.x, z: me.z };
 
     // Undvig skuddet med Dash. Er Dash ikke klar, slipper den væk fra fjenden med Blink
     if (shot && me.ready.dash) return to('dash', this.dodge(me, shot, ring), 7);
@@ -99,9 +115,6 @@ export default {
       const spot = to('blink', away(enemy), 9);
       if (distance(spot, ring) <= ring.r) return spot;
     }
-
-    // Magnet, når der er noget brugbart inden for 12 meter
-    if (me.ready.magnet && world.loot.some((l) => l.distance <= 12 && this.useful(me, l))) return 'magnet';
     return null;
   },
 
@@ -153,11 +166,11 @@ export default {
     else out.fire = reaches(gun) && Math.abs(turnTo(angleTo(point))) < 0.1;
   },
 
-  // Henter det, den kan bruge, inde i ringen: førstehjælp først ved lav HP, så de bedste våben, så det nærmeste.
-  // Ellers går den bare afsted
+  // Henter det, den kan bruge, inde i ringen: førstehjælp først, så de bedste våben, så det nærmeste.
+  // Er der ikke noget, jager den den fjende, den sidst så eller hørte. Ellers kører den bare afsted
   search(me, world, ring, stuck, out) {
     const wanted = world.loot.filter((l) => !this.skip.includes(l.id) && distance(l, ring) <= ring.r && this.useful(me, l));
-    const rank = (l) => (l.what === 'medkit' && me.hp <= LOW ? 0 : BEST.includes(l.what) ? 1 : 2);
+    const rank = (l) => (l.what === 'medkit' ? 0 : BEST.includes(l.what) ? 1 : 2);
     const target = wanted.sort((a, b) => rank(a) - rank(b) || a.distance - b.distance)[0];
 
     if (target && !stuck) {
@@ -170,6 +183,11 @@ export default {
       return;
     }
     if (target) this.skip.push(target.id);
+    if (stuck) this.trail = null;
+    if (this.trail && distance(this.trail, ring) <= ring.r) {
+      out.move = goTo(this.trail);
+      return;
+    }
     if (stuck) this.way = random(-Math.PI, Math.PI);
     out.move = { x: Math.cos(this.way), z: Math.sin(this.way) };
   },
