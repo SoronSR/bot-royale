@@ -38,7 +38,7 @@ Læs [BOTS.md](BOTS.md) for alt, en bot kan, og [AGENTS.md](AGENTS.md) for regle
 | --- | --- |
 | `npm run host` | Bygger spillet og åbner det for WiFi'et |
 | `npm run dev` | Det samme, mens man ændrer på selve spillet |
-| `npm run check <fil>` | Prøver en bot af og siger, hvad der er galt |
+| `npm run scan bots/<navn>` | Tjekker, om dine bots følger reglerne. Spiller ingen kamp |
 | `npm run sim -- 50` | Lader alle bots i mappen kæmpe 50 kampe i fuld fart og viser stillingen |
 | `MAP=cage npm run sim -- 50` | Det samme i Fight cage |
 | `npm test` | Prøver at snyde på alle de måder, vi kender |
@@ -53,6 +53,10 @@ Læs [BOTS.md](BOTS.md) for alt, en bot kan, og [AGENTS.md](AGENTS.md) for regle
 | `src/brain/` | Sandkassen, som botterne kører i |
 | `src/render/` | Alt, man ser |
 | `src/net/`, `server/` | Spil over WiFi, bygget på LAN FPS |
+
+## På spilsiden
+
+Spillet kan også bygges til en hjemmeside uden server. Så kører kampen i browseren hos den, der laver serveren (`src/net/hosting.js`), og botterne i `bots/` bliver pakket med, når siden bliver bygget.
 
 ## Er det sikkert?
 

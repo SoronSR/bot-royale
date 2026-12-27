@@ -46,7 +46,7 @@ export const room = {
       seats: [...this.seats.values()].map(({ key, owner, who, spec, points, wins, games, spot }) => ({ key, owner, who, spec, points, wins, games, chosen: !!spot })),
     });
     if (!to)
-      post({ info: { hostName: this.people.get(this.host)?.name || '', bots: this.seats.size, phase: this.phase } });
+      post({ info: { hostName: this.people.get(this.host)?.name || '', bots: this.seats.size, phase: this.phase, map: this.map } });
   },
   note(t) {
     send(0, { k: 'note', t });
@@ -93,7 +93,7 @@ export const room = {
               r2(b.angle),
               Math.ceil(b.hp),
               GUNS.indexOf(b.weapons[b.cur].id),
-              (b.healAt || t < b.repairUntil ? 4 : 0) | (b.reloadAt ? 8 : 0) | (t < b.dashUntil ? 32 : 0) | (b.pilot ? 64 : 0),
+              (b.healAt || t < b.repairUntil ? 4 : 0) | (b.reloadAt ? 8 : 0) | (b.still >= RULES.camp.warn ? 16 : 0) | (t < b.dashUntil ? 32 : 0) | (b.pilot ? 64 : 0),
             ]
           : 0,
       ),
@@ -304,6 +304,10 @@ export function hear({ k, id, name, m }) {
       return send(id, { k: 'pong', t: m.t });
     case 'files':
       return room.files(c);
+    case 'ready': // forbindelsen var væk et øjeblik
+      room.lobby(id);
+      if (room.phase === 'live') room.scene(id);
+      return;
     case 'bot': // min egen bot
       return void room.choose(c, m, `p${id}`, id);
     case 'add': // værten kan sætte ekstra bots ind fra mappen

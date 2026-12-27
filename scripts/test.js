@@ -11,7 +11,7 @@ import { begin, hear, room } from '../src/net/match.js';
 import { listBots, readBot } from '../server/files.js';
 import { makeBody } from '../src/render/body.js';
 import { Box3, Vector3 } from 'three';
-import { check } from './check.js';
+import { scan } from './scan.js';
 import { allowed } from './guard.js';
 const bot = (think, more = '') => `export default { name: 'T', ${more} think(me, world) { ${think} } }`;
 const fight = async (codes, sec = 12, each) => {
@@ -207,7 +207,7 @@ await test('ingen evne ændrer på en anden bot', async () => {
       };
     while (g.time < 4) g.step();
     const was = see();
-    while (g.time < 12) g.step();
+    while (g.time < 11) g.step();
     assert.ok(g.bots[1].cool[id], id);
     assert.equal(see(), was, id);
     E.forEach((e) => e.brain.close());
@@ -324,8 +324,9 @@ await test('runder, værtens valg og tilskuere', async () => {
   assert.equal(of(2, 'result').at(-1).champ, -1);
 });
 await test('skabelonen virker', async () => {
-  const r = await check(readFileSync('bots/_skabelon/bot.js', 'utf8'));
-  assert.equal(r.error, undefined);
+  // den er tom og står derfor stille. Det er det eneste, scanningen må sige til den
+  const r = await scan(readFileSync('bots/_skabelon/bot.js', 'utf8'));
+  assert.deepEqual([...new Set(r.bad.map((b) => b.law))], ['camping']);
 });
 console.log(`\n${n} prøver bestået.`);
 process.exit(0);

@@ -439,14 +439,35 @@ td i {
   max-width: 34vw;
 }
 .feed li {
-  background: #0a3442e0;
-  color: var(--paper);
-  padding: 6px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  border: 2px solid transparent;
   border-radius: 5px;
-  text-align: right;
+  background: #000a;
 }
-.feed small {
-  color: #b9d4db;
+.feed li.yours {
+  border-color: #e5383b;
+}
+.feed b {
+  color: color-mix(in srgb, var(--c) 55%, #fff);
+}
+.feed img,
+.feed svg {
+  display: block;
+  height: auto;
+}
+.feed svg {
+  width: 22px;
+}
+#tags .camp::before {
+  content: 'Flyt dig!';
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: #e5383b;
+  color: #fff;
+  font-weight: 700;
 }
 .log {
   position: absolute;
@@ -647,8 +668,7 @@ kbd {
     width: 128px;
     font-size: 14px;
   }
-  .list small,
-  .feed small {
+  .list small {
     display: none;
   }
 }

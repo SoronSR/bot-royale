@@ -27,6 +27,7 @@ export class Stage {
     this.goal = { ...this.view };
     this.idle = true;
     this.lock = false;
+    this.orbit = false; // man styrer sin bot og må dreje kameraet om den
     this.drag(canvas);
     const fit = () => {
       r.setSize(innerWidth, innerHeight);
@@ -239,10 +240,15 @@ export class Stage {
       'wheel',
       (e) => {
         e.preventDefault();
-        if (!this.lock) this.goal.dist = Math.max(3, Math.min(140, this.goal.dist * Math.exp(e.deltaY * 0.001)));
+        if (!this.lock || this.orbit) this.goal.dist = Math.max(this.orbit ? 5 : 3, Math.min(this.orbit ? 45 : 140, this.goal.dist * Math.exp(e.deltaY * 0.001)));
       },
       { passive: false },
     );
+  }
+  // drejer kameraet om det, det ser på
+  turn(yaw, pitch) {
+    this.goal.yaw += yaw;
+    this.goal.pitch = Math.max(0.2, Math.min(1.5, this.goal.pitch + pitch));
   }
   look(o, now) {
     Object.assign(this.goal, o);
@@ -251,7 +257,8 @@ export class Stage {
   // hvor på banen peger musen?
   ground(e) {
     const p = new THREE.Vector3((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2, 0.5).unproject(this.cam).sub(this.cam.position),
-      k = -this.cam.position.y / p.y;
+      far = 120 / (Math.hypot(p.x, p.z) || 1e-6),
+      k = p.y < 0 ? Math.min(far, -this.cam.position.y / p.y) : far; // peger man over horisonten, gælder retningen
     return { x: this.cam.position.x + p.x * k, z: this.cam.position.z + p.z * k };
   }
   draw(t, dt) {

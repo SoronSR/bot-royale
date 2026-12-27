@@ -9,7 +9,8 @@ import { makeBody } from './render/body.js';
 import { gun } from './render/guns.js';
 import { Net } from './net/client.js';
 import { Drive } from './ui/drive.js';
-import { el, esc, keep } from './ui/dom.js';
+import { el, esc, keep, draw } from './ui/dom.js';
+import { icon } from './ui/icons.js';
 import { MOVES, ABILITIES, WEAPONS, RULES, LIMITS } from './rules.js';
 import { MAPS } from './sim/map.js';
 import { World } from './sim/world.js';
@@ -87,7 +88,7 @@ const go = (s) => {
 
 const boss = () => lob?.host === me,
   mySeat = () => lob?.seats.find((s) => s.owner === me);
-const busy = (r) => !['lobby', 'over'].includes(r.phase);
+const busy = (r) => !['lobby', 'over', 'warmup'].includes(r.phase);
 const drawHome = () => {
   $('.rooms', home).innerHTML = !net.ok
     ? '<p>Finder serveren …</p>'
@@ -99,14 +100,14 @@ const drawHome = () => {
           )
           .join('')
       : '<p>Der er ingen endnu. Lav en, så kan de andre se den.</p>';
-  $('.addr', home).innerHTML = net.at.length ? `Andre på samme WiFi åbner <b>${esc(net.at[0])}</b> i deres browser.` : '';
+  $('.addr', home).innerHTML = net.at.length ? `Andre på samme WiFi åbner <b>${esc(net.at[0])}</b> i deres browser.` : net.web ? `Dine venner åbner <b>${esc(location.host)}</b> og vælger ${TITLE}. Kampen kører i browseren hos den, der laver serveren, så luk ikke fanen.` : '';
 };
 const fileList = (at) => files.map((f) => `<option value="${esc(f)}" ${f === at ? 'selected' : ''}>${esc(f)}</option>`).join('');
 const drawLeft = () => {
   const s = mySeat(),
     p = s?.spec,
     spent = p ? RULES.points - p.left : 0;
-  left.innerHTML = `<h2>${p ? esc(p.name) : 'Vælg din bot'}</h2>${p?.about ? `<p>${esc(p.about)}</p>` : p ? '' : '<p>Vælg en fil fra mappen bots, eller træk din egen .js-fil ind i vinduet. Uden bot ser du kampen som tilskuer.</p>'}
+  draw(left, `<h2>${p ? esc(p.name) : 'Vælg din bot'}</h2>${p?.about ? `<p>${esc(p.about)}</p>` : p ? '' : '<p>Vælg en fil fra mappen bots, eller træk din egen .js-fil ind i vinduet. Uden bot ser du kampen som tilskuer.</p>'}
     <div class="pick"><select aria-label="Bot fra mappen"><option value="">Fra mappen bots</option>${fileList()}</select><button data-a="file">Vælg fil</button></div>
     ${notes ? `<ul class="notes ${notes.ok ? '' : 'bad'}">${notes.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
     ${
@@ -114,13 +115,13 @@ const drawLeft = () => {
         ? `<dl><dt>Bevægelse</dt><dd>${MOVES[p.move].name}<small>${MOVES[p.move].speed} meter i sekundet</small></dd>
       <dt>Evner</dt><dd>${p.abilities.map((a) => `<span title="${esc(ABILITIES[a].text)}">${ABILITIES[a].name} <b>${ABILITIES[a].cost}</b></span>`).join('') || 'Ingen'}<small>${spent} af ${RULES.points} point brugt</small></dd></dl><p class="same">Alle starter med ${RULES.hp} HP og en pistol.</p>`
         : ''
-    }`;
+    }`);
 };
 const drawRight = () => {
   const seats = [...lob.seats].sort((a, b) => b.points - a.points),
     folk = lob.people.filter((c) => !lob.seats.some((s) => s.owner === c.id)),
     played = seats.some((s) => s.games);
-  right.innerHTML = `<h2>${esc(net.room.name)}</h2>
+  draw(right, `<h2>${esc(net.room.name)}</h2>
     ${result ? `<p class="won">${esc(result)}</p>` : ''}
     <table><thead><tr><th>Bot</th>${played ? '<th>Sejre</th><th>Point</th>' : ''}<th></th></tr></thead><tbody>${seats
       .map(
@@ -139,7 +140,7 @@ const drawRight = () => {
       <button class="go" data-a="start" ${seats.length < 2 ? 'disabled' : ''}>Start kampen <kbd>J</kbd></button>${seats.length < 2 ? '<p class="wait">Der skal være mindst to bots.</p>' : ''}`
         : `<p class="wait">${esc(lob.people.find((c) => c.id === lob.host)?.name)} starter kampen. Banen er ${MAPS[lob.map].name}, og ${lob.goal === 1 ? 'første runde afgør det' : `den første med ${lob.goal} vundne runder vinder`}.${lob.manual ? ' Du må styre din bot selv med E.' : ''}</p>`
     }
-    <button class="quiet" data-a="leave">Forlad serveren</button>`;
+    <button class="quiet" data-a="leave">Forlad serveren</button>`);
 };
 const showModel = () => {
   const s = mySeat()?.spec,
@@ -209,6 +210,7 @@ const drawLive = () => {
     t.style.transform = `translate(${((P.x + 1) / 2) * innerWidth}px,${((1 - P.y) / 2) * innerHeight}px) translate(-50%,-100%) scale(${Math.max(0.72, Math.min(1.1, 26 / far))})`;
     t.style.setProperty('--hp', b.hp / RULES.hp);
     t.classList.toggle('own', b.owner === me);
+    t.classList.toggle('camp', !!(b.flags & 16));
     if (b.quiet && performance.now() > b.quiet) {
       $('q', t).hidden = true;
       b.quiet = 0;
@@ -218,8 +220,7 @@ const drawLive = () => {
     c = drive.on ? '' : `${watch ? `Følger ${esc(watch.spec.name)}. <button data-a="map">Vis hele banen</button>` : mine?.alive ? '<button data-a="own">Følg min bot</button>' : ''}${show.bots.length && !mine?.alive ? '<span>Du ser med. <kbd>←</kbd> <kbd>→</kbd> skifter bot</span>' : ''}${lob?.manual && mine?.alive ? '<span>Tryk <kbd>E</kbd> for at styre den selv</span>' : ''}${boss() ? '<button data-a="stop">Afbryd kampen</button>' : ''}`;
   if (c !== drawLive.c) $('.cam', live).innerHTML = drawLive.c = c;
 };
-const how = { storm: 'Stormen' },
-  show = new Show(stage, {
+const show = new Show(stage, {
     say: (b, s) => {
       const i = show.bots.indexOf(b);
       if (i < 0) return;
@@ -231,8 +232,9 @@ const how = { storm: 'Stormen' },
     die: (e) => {
       const b = show.bots[e.b],
         k = show.bots[e.by],
-        w = WEAPONS[e.w]?.name;
-      const n = el(`<li>${k ? `<b>${esc(k.spec.name)}</b> slog <b>${esc(b.spec.name)}</b> ud` : `<b>${esc(b.spec.name)}</b> blev slået ud`}<small>${w || how[e.w] || ''}</small></li>`, $('.feed', live));
+        name = (q) => `<b style="--c:${q.spec.color}">${esc(q.spec.name)}</b>`;
+      // drabet på én linje: hvem, med hvad, hvem. Rød ramme, når det er din egen bot eller den, du følger
+      const n = el(`<li class="${k && (k.owner === me || k === watch) ? 'yours' : ''}">${k ? name(k) : ''}${icon(e.w)}${name(b)}</li>`, $('.feed', live));
       setTimeout(() => n.remove(), 7000);
       if (watch === b) setTimeout(() => watch === b && follow(k?.alive ? k : null), 1600);
     },
@@ -338,7 +340,7 @@ drive.change = (on) => {
   document.body.classList.toggle('driving', on);
   if (on) {
     watch = b;
-    stage.look({ yaw: 0, pitch: 1.02, dist: 21 });
+    stage.look({ pitch: 0.8, dist: 18 });
   } else if (b?.alive) follow(b);
 };
 // vinderen får scenen et øjeblik. Bagefter kommer næste runde, eller man er tilbage ved botterne
@@ -475,7 +477,7 @@ const frame = () => {
     show.update(t, dt);
     if (watch?.alive) stage.look({ x: watch.x, y: Math.min(watch.y, 60) * 0.9 + 0.9, z: watch.z });
     if (drive.on && !show.driver?.alive) drive.take({ on: false });
-    drive.tick(t);
+    drive.tick(t, dt);
     drawLive();
   } else if (screen === 'lobby') model?.move(t, dt, 0.5 + 0.5 * Math.sin(t * 0.9));
   else if (screen === 'drop') {

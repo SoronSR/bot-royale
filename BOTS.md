@@ -2,10 +2,10 @@
 
 1. Kopiér `bots/_skabelon/bot.js` til `bots/<dit-github-navn>/<botnavn>.js`.
 2. Skriv din bot. Du kan bede Codex eller Claude Code om hjælp. De læser reglerne selv.
-3. Prøv den:
+3. Kør scanningen, som siger, om den følger reglerne:
 
 ```bash
-npm run check bots/<dit-github-navn>/<botnavn>.js
+npm run scan bots/<dit-github-navn>
 ```
 
 Botten er én fil uden `import`. Den må fylde 64 KB.
@@ -49,13 +49,15 @@ En kamp kan have flere runder. Hver runde starter forfra med 100 HP, og `start` 
 
 | Evne | Point | Hvad den gør |
 | --- | --- | --- |
-| `smoke` | 2 | Røgsky på 5 meter, som ingen kan se igennem |
+| `smoke` | 2 | Røgsky på 5 meter, som ingen kan se igennem. Højst 4 meter fra dig |
 | `magnet` | 2 | Trækker ting på jorden hen til dig fra 12 meter |
 | `dash` | 3 | Skyder dig 7 meter frem |
 | `radar` | 3 | Viser alle bots inden for 60 meter i et øjeblik, i `world.radar` |
-| `decoy` | 3 | En falsk udgave af dig, som andre bots tror på |
+| `decoy` | 3 | En falsk udgave af dig, som andre bots tror på. Starter hos dig |
 | `repair` | 4 | 10 HP i sekundet i 3 sekunder, mens du står stille |
 | `blink` | 5 | Flytter dig op til 9 meter. Stopper ved den første væg |
+
+`smoke` og `decoy` virker først 5 sekunder efter landing. `me.ready` og `me.cooldown` tager højde for det.
 
 ## Våben
 
@@ -72,7 +74,7 @@ Alle starter med en pistol. Resten ligger på banen, og man kan bære to ud over
 
 ## Det kan `think` give tilbage
 
-Alt er frivilligt. `{}` betyder: stå stille.
+Alt er frivilligt. `{}` betyder: stå stille. Bliver botten inden for 5 meter i mere end 8 sekunder, mister den 5 HP i sekundet, til den flytter sig.
 
 | Felt | Eksempel |
 | --- | --- |
@@ -87,7 +89,7 @@ Alt er frivilligt. `{}` betyder: stå stille.
 
 ## Det ved botten
 
-**`me`:** `x`, `z`, `y`, `vx`, `vz`, `angle`, `hp`, `weapon`, `ammo`, `weapons` (`id`, `ammo`, `reserve`), `medkits`, `canFire`, `reloading`, `healing`, `onGround`, `blocked`, `kills`, `ready` (`{ dash: true }`) og `cooldown` (sekunder).
+**`me`:** `x`, `z`, `y`, `vx`, `vz`, `angle`, `hp`, `weapon`, `ammo`, `weapons` (`id`, `ammo`, `reserve`), `medkits`, `canFire`, `reloading`, `healing`, `onGround`, `blocked`, `kills`, `still` (sekunder på samme sted), `ready` (`{ dash: true }`) og `cooldown` (sekunder).
 
 **`world`:**
 

@@ -24,6 +24,11 @@ export const RULES = freeze({
   dropTime: 12,
   fallTime: 3.5,
   score: { outlive: 1, kill: 2 },
+  // Ingen må campe. Bliver man inden for r meter i mere end time sekunder, koster det HP hvert sekund, til man flytter sig.
+  // Det gælder ikke, når stormens ring er så lille, at der ikke er plads til at flytte sig.
+  camp: { r: 5, warn: 5, time: 8, damage: 5, ring: 8 },
+  // Evner, der sætter noget på banen, virker først wait sekunder efter landing og kun inden for reach meter fra ens egen bot.
+  spawn: { wait: 5, reach: 4 },
 });
 
 // Alt her er faste tal. Der er ingen procenter og intet, der ganger skade, HP eller fart op eller ned.
@@ -51,11 +56,11 @@ export const MOVES = freeze({
 // Ingen evne må gøre en bot usynlig eller uovervindelig, og ingen evne må blokere skade.
 // Ingen evne må ændre på en anden bot, gå gennem en væg eller føre ud af buret.
 export const ABILITIES = freeze({
-  smoke: { name: 'Røg', cost: 2, cooldown: 15, time: 6, r: 5, text: 'Røgsky på 5 meter, som ingen kan se igennem' },
+  smoke: { name: 'Røg', spawns: true, cost: 2, cooldown: 15, time: 6, r: 5, text: 'Røgsky på 5 meter, som ingen kan se igennem. Højst 4 meter fra dig' },
   magnet: { name: 'Magnet', cost: 2, cooldown: 10, r: 12, text: 'Trækker ting på jorden hen til dig fra 12 meter' },
   dash: { name: 'Spurt', cost: 3, cooldown: 6, time: 0.25, speed: 30, text: 'Skyder dig 7 meter frem' },
   radar: { name: 'Radar', cost: 3, cooldown: 12, r: 60, text: 'Viser alle bots inden for 60 meter i et øjeblik' },
-  decoy: { name: 'Dobbeltgænger', cost: 3, cooldown: 14, time: 5, text: 'En falsk udgave af dig, som andre bots tror på' },
+  decoy: { name: 'Dobbeltgænger', spawns: true, cost: 3, cooldown: 14, time: 5, text: 'En falsk udgave af dig, som andre bots tror på. Starter hos dig' },
   repair: { name: 'Reparation', cost: 4, cooldown: 20, time: 3, heal: 10, text: 'Giver 10 HP i sekundet i 3 sekunder, mens du står stille' },
   blink: { name: 'Teleport', cost: 5, cooldown: 12, r: 9, text: 'Flytter dig op til 9 meter, men aldrig gennem en væg' },
 });

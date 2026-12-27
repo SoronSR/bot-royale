@@ -13,9 +13,15 @@ export class Drive {
     this.fire = false;
     this.once = {};
     this.n = el('<div class="drive" hidden></div>', ui);
-    addEventListener('pointermove', (e) => (this.mouse = e));
-    stage.r.domElement.addEventListener('pointerdown', (e) => e.button === 0 && (this.fire = this.on));
-    addEventListener('pointerup', () => (this.fire = false));
+    const view = stage.r.domElement;
+    // højre musetast drejer kameraet, også mens man skyder med venstre
+    addEventListener('pointermove', (e) => {
+      if (this.on && e.buttons & 2) stage.turn((this.mouse.clientX - e.clientX) * 0.006, (e.clientY - this.mouse.clientY) * 0.005);
+      this.mouse = e;
+    });
+    view.addEventListener('contextmenu', (e) => e.preventDefault());
+    view.addEventListener('mousedown', (e) => e.button === 0 && (this.fire = this.on));
+    addEventListener('mouseup', (e) => e.button === 0 && (this.fire = false));
     addEventListener('blur', () => {
       this.down.clear();
       this.fire = false;
@@ -25,7 +31,7 @@ export class Drive {
       if (e.target.closest?.('input,select,textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.code === 'KeyE' && !e.repeat && this.can?.()) return net.send({ k: 'steer', on: !this.on });
       if (!this.on) return;
-      if (e.code === 'Space') e.preventDefault();
+      if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
       this.down.add(e.code);
       if (e.repeat) return;
       if (e.code === 'Space') this.once.jump = true;
@@ -40,7 +46,7 @@ export class Drive {
     this.on = m.on;
     this.me = m;
     this.n.hidden = !m.on;
-    this.stage.lock = m.on;
+    this.stage.lock = this.stage.orbit = m.on;
     if (was !== m.on) {
       this.gun = null;
       this.once = {};
@@ -53,12 +59,15 @@ export class Drive {
     const h = `<div>${m.guns.map(([id, a, r], i) => `<span class="${i === m.cur ? 'on' : ''}"><kbd>${i + 1}</kbd>${WEAPONS[id].name} <b>${a}${r < 0 ? '' : ` / ${r}`}</b></span>`).join('')}
       <span class="${m.medkits ? '' : 'off'}"><kbd>Q</kbd>Førstehjælp <b>${m.medkits}</b></span></div>
       <div>${m.cool.map(([a, s], i) => `<span class="${s ? 'off' : ''}"><kbd>${LETTER(USE[i])}</kbd>${ABILITIES[a].name}${s ? ` <b>${Math.ceil(s)}</b>` : ''}</span>`).join('')}</div>
-      <p><kbd>WASD</kbd> gå <kbd>Mus</kbd> sigt og skyd <kbd>F</kbd> saml op <kbd>R</kbd> lad <kbd>Mellemrum</kbd> hop <kbd>E</kbd> giv den tilbage</p>`;
+      <p><kbd>WASD</kbd> gå <kbd>Mus</kbd> sigt og skyd <kbd>F</kbd> saml op <kbd>R</kbd> lad <kbd>Mellemrum</kbd> hop <kbd>Højre musetast</kbd> eller <kbd>piletaster</kbd> drej kameraet <kbd>E</kbd> giv den tilbage</p>`;
     if (h !== this.html) this.n.innerHTML = this.html = h;
   }
   // 20 gange i sekundet, mens man styrer
-  tick(now) {
-    if (!this.on || now - (this.at || 0) < 0.05) return;
+  tick(now, dt) {
+    if (!this.on) return;
+    const k = (a, b) => +this.down.has(a) - +this.down.has(b);
+    this.stage.turn(k('ArrowRight', 'ArrowLeft') * 2.4 * dt, k('ArrowUp', 'ArrowDown') * 1.4 * dt);
+    if (now - (this.at || 0) < 0.05) return;
     this.at = now;
     const d = (a, b) => +this.down.has(a) - +this.down.has(b),
       f = d('KeyW', 'KeyS'),

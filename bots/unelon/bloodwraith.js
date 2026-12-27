@@ -117,7 +117,7 @@ export default {
         off = Math.abs(turnTo(angleTo(lead(e, gun))));
       let use = null;
       if (weak && me.ready.blink) use = { id: 'blink', x: me.x + (back.x + round.x) * 9, z: me.z + (back.z + round.z) * 9 };
-      else if (weak && me.ready.smoke) use = { id: 'smoke', x: me.x + toward(e).x * 6, z: me.z + toward(e).z * 6 };
+      else if (weak && me.ready.smoke) use = { id: 'smoke', x: me.x + toward(e).x * 4, z: me.z + toward(e).z * 4 };
       else if (world.hits.length || me.hp < 80) use = 'decoy';
       return {
         move: e.distance > range ? goTo(e) : { x: round.x + pull.x * 0.9, z: round.z + pull.z * 0.9 },

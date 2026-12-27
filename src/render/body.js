@@ -93,8 +93,24 @@ export function makeBody(spec) {
     parent.add(q);
     L.forEach((g) => g.dispose());
   }
+  const move = (t, dt, walk) => {
+    for (const o of live) {
+      const { p, n } = o,
+        on = (q) => (q.when === 'walk' ? walk : 1),
+        wave = (q) => Math.sin(t * q.speed * Math.PI * 2 + q.phase);
+      if (p.spin) n.rotation[p.spin.axis] = o.base[p.spin.axis] + (o.turn += p.spin.speed * dt * on(p.spin));
+      if (p.swing) n.rotation[p.swing.axis] = (p.spin?.axis === p.swing.axis ? n.rotation[p.swing.axis] : o.base[p.swing.axis]) + p.swing.deg * RAD * wave(p.swing) * on(p.swing);
+      if (p.bob) n.position.y = o.y + p.bob.by * wave(p.bob) * on(p.bob);
+    }
+  };
   // alle kroppe bliver strakt til præcis samme højde og bredde, så ingen er større eller mindre end andre
-  const box = new THREE.Box3().setFromObject(fit),
+  // målt punkt for punkt, også mens delene bevæger sig, så en arm eller en boble ikke gør nogen højere
+  const box = new THREE.Box3();
+  for (let i = 0; i < (live.length ? 16 : 1); i++) {
+    move(i * 0.19, 0.19, 1);
+    box.union(new THREE.Box3().setFromObject(fit, true));
+  }
+  const
     size = box.getSize(new THREE.Vector3()),
     mid = box.getCenter(new THREE.Vector3()),
     { high, wide } = RULES.size,
@@ -110,16 +126,7 @@ export function makeBody(spec) {
     hand,
     height: high,
     colors: [...new Set(parts.map((p) => p.color).filter(Boolean))],
-    move(t, dt, walk) {
-      for (const o of live) {
-        const { p, n } = o,
-          on = (q) => (q.when === 'walk' ? walk : 1),
-          wave = (q) => Math.sin(t * q.speed * Math.PI * 2 + q.phase);
-        if (p.spin) n.rotation[p.spin.axis] = o.base[p.spin.axis] + (o.turn += p.spin.speed * dt * on(p.spin));
-        if (p.swing) n.rotation[p.swing.axis] = (p.spin?.axis === p.swing.axis ? n.rotation[p.swing.axis] : o.base[p.swing.axis]) + p.swing.deg * RAD * wave(p.swing) * on(p.swing);
-        if (p.bob) n.position.y = o.y + p.bob.by * wave(p.bob) * on(p.bob);
-      }
-    },
+    move,
     free() {
       root.removeFromParent();
       root.traverse((o) => {

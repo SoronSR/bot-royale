@@ -41,6 +41,7 @@ export function selfView(g, b) {
     onGround: b.ground,
     blocked: b.bumped,
     kills: b.kills,
+    still: r2(b.still),
     ready: Object.fromEntries(b.spec.abilities.map((a) => [a, t >= (b.cool[a] || 0)])),
     cooldown: Object.fromEntries(b.spec.abilities.map((a) => [a, r2(Math.max(0, (b.cool[a] || 0) - t))])),
   };

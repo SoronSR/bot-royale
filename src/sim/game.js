@@ -50,7 +50,9 @@ export class Game {
       shotAt: -9,
       reloadAt: 0,
       healAt: 0,
-      cool: {},
+      cool: Object.fromEntries(e.spec.abilities.filter((a) => OPS[a].spawns).map((a) => [a, RULES.fallTime + RULES.spawn.wait])),
+      still: 0, // så mange sekunder har den været på samme sted
+      spot: null,
       dashUntil: 0,
       repairUntil: 0,
       sayAt: -9,
@@ -160,12 +162,21 @@ export class Game {
     for (const b of live) if (b.order) this.act(b, b.order, dt);
     this.apart(live);
     for (const b of live) this.cage(b);
+    for (const b of live) this.camping(b);
     this.fly(dt);
     this.things(dt);
     const z = this.zone;
     // stormen tager et helt antal HP én gang i sekundet
     if (this.ticks % Math.round(1 / dt) === 0) for (const b of live) if (Math.hypot(b.x - z.x, b.z - z.z) > z.r) this.hurt(b, null, ZONE[z.stage].damage, 'storm');
     this.bury(live);
+  }
+
+  // ingen må blive det samme sted for længe
+  camping(b) {
+    const c = RULES.camp;
+    if (this.zone.r <= c.ring || !b.spot || dist(b, b.spot) > c.r) b.spot = { x: b.x, z: b.z, at: this.time };
+    b.still = this.time - b.spot.at;
+    if (b.still >= c.time && this.ticks % Math.round(1 / RULES.tick) === 0) this.hurt(b, null, c.damage, 'camp');
   }
 
   act(b, o, dt) {
@@ -362,7 +373,7 @@ export class Game {
     else if (id === 'radar')
       b.radar = this.bots.filter((q) => q !== b && q.alive && dist(q, b) < a.r).map((q) => ({ id: q.tag, x: +q.x.toFixed(1), z: +q.z.toFixed(1) }));
     else if (id === 'smoke') {
-      const r = there ? Math.min(14, Math.hypot(x - b.x, z - b.z)) : 0;
+      const r = there ? Math.min(RULES.spawn.reach, Math.hypot(x - b.x, z - b.z)) : 0;
       this.smokes.push({ x: b.x + Math.cos(dir) * r, z: b.z + Math.sin(dir) * r, r: a.r, until: t + a.time });
       e.at = [+(b.x + Math.cos(dir) * r).toFixed(2), +(b.z + Math.sin(dir) * r).toFixed(2)];
     } else if (id === 'decoy') {
@@ -488,7 +499,7 @@ export class Game {
     const d = Math.min(b.hp, n);
     b.hp -= d;
     b.healAt = 0;
-    if (what !== 'storm') {
+    if (what !== 'storm' && what !== 'camp') {
       b.repairUntil = 0;
       b.hits.push({ damage: Math.round(d), angle: +(angle ?? 0).toFixed(2), weapon: what });
       this.say('hurt', { b: b.id, by: by?.id, n: Math.round(d) });
