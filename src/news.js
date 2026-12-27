@@ -2,6 +2,17 @@
 // joke er en sjov tekst om botten, og add er det, der er kommet til. Gør grin med botten, aldrig med den, der har lavet den.
 export const NEWS = [
   {
+    v: '0.1.98',
+    day: '27. december 2026',
+    L: [
+      { name: 'Straffefar', color: '#9fb4bd', joke: 'Hed Lortesål før. Navnet er væk, men lugten blev.', add: 'Nyt navn og nyt udseende.' },
+      { name: 'Bobsvin', color: '#1f9d3a', joke: 'En svamp med ølhat. Nu har den både sporer og promille.', add: 'Nyt udseende og opdateret.' },
+      { name: 'Hård Banan', color: '#ffd92e', joke: 'Skyder videre ind i røgen. Den stoler ikke på vejrudsigten.', add: 'Skyder gennem røg, kæmper rundt om fjenden og holder sig fra raketstyr.' },
+      { name: 'Not So Slow', color: '#3fa34d', joke: 'Skyder nu altid. Selv når han flygter, er det med holdning.', add: 'Skyder på flugt, søger skjul med sniper og har fået rettet fire fejl.' },
+      { name: 'Rustflækkeren', color: '#0000ff', joke: 'Verdens første tundåse med raketmotor. Holdbarheden er uændret.', add: 'Raketmotor, sniper først og trash talk efter hvert drab.' },
+    ],
+  },
+  {
     v: '0.1.87',
     day: '27. december 2026',
     L: [
