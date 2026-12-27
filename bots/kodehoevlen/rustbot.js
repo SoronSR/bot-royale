@@ -15,7 +15,7 @@ const usable = (me, id) => owned(me, id)?.ammo > 0;
 const facing = (e, me) => Math.abs(turnTo(e.angle, angleTo(me, e)));
 const sideStep = (p, sign) => ({ x: -p.z * sign, z: p.x * sign });
 
-// De to lange sider af hver mur er mulige hvilesteder. Kasser stopper kun bevægelse.
+// Mulige ruter langs murene. Kasser stopper kun bevægelse.
 function coverSpots(map) {
   const spots = [];
   for (const w of map.walls) {
@@ -48,61 +48,104 @@ function behindWall(a, b, walls) {
 
 export default {
   name: 'Rustbot',
-  about: 'Seks ben, ét laserøje og en bagende med efterbrænder. Kun lakken er rusten.',
-  color: '#f45116',
+  about: 'RUST i kampform. Muskelkanin med solbriller, spurt og teleport.',
+  color: '#e41930',
   move: 'spider',
   abilities: ['magnet', 'dash', 'blink'],
 
+  // Kaninen fra RUST.js i byggesættets former. Alle mål er i samme
+  // koordinater som originalen, med fire modelenheder pr. meter.
   design(kit) {
-    const ink = '#21192a', rust = '#962d18', copper = this.color, gold = '#ffb331';
-    const steel = { color: ink, metal: 0.48, rough: 0.32 };
-    const light = { color: '#59faff', glow: 1.6 };
-    // Rustne metalplader, mekanisk iris og lysende udstødning.
-    kit.cylinder({ ...steel, at: [0, 0.55, 0], r: 0.42, top: 0.51, h: 0.28, sides: 12 });
-    kit.lathe({ color: rust, points: [[0, 0.52], [0.52, 0.71], [0.56, 1], [0.27, 1.43], [0.12, 1.61], [0, 1.61]] });
-    for (let i = 0; i < 10; i++) {
-      const a = i * Math.PI / 5;
-      kit.ball({ color: i % 2 ? copper : '#da3f11', metal: 0.35, at: [0.38 * Math.sin(a), 1.01, 0.38 * Math.cos(a)],
-        stretch: [0.72, 1.64, 0.84], r: 0.29, turn: [-12, 36 * i, 0], rough: 0.36 });
+    const fur = '#e1e0e0', white = '#fffaf0', red = '#e41930', dark = '#111422', cloth = '#242637';
+    const pos = (x, y, z) => [x / 4, y / 4, z / 4];
+    const oval = (color, x, y, z, w, h, d, opt = {}) =>
+      kit.ball({ color, at: pos(x, y, z), r: 0.25, stretch: [w, h, d], ...opt });
+    const band = (color, x, y, z, r, h, depth, opt = {}) =>
+      kit.cylinder({ color, at: pos(x, y, z), r: r / 4, h: h / 4, stretch: [1, 1, depth / r], ...opt });
+    const plate = (color, x, y, z, points, thick, opt = {}) =>
+      kit.plate({ color, at: pos(x, y, z), points: points.map(([a, b]) => [a / 4, b / 4]), thick: thick / 4, ...opt });
+
+    // Ryg, talje og bokserbukser.
+    kit.lathe({ color: fur, stretch: [1, 1, 0.6],
+      points: [[0, 0.49], [0.2, 0.53], [0.23, 0.75], [0.35, 0.92], [0.36, 1.03], [0.15, 1.17], [0, 1.23]] });
+    oval(cloth, 0, 1.86, 0, 1.09, 0.44, 0.65);
+    band(dark, 0, 2.2, 0, 0.96, 0.23, 0.64);
+    band(red, 0, 2.13, 0, 0.99, 0.065, 0.66);
+    oval(white, 0, 1.98, -0.78, 0.43, 0.41, 0.42, { bob: { by: 0.023, speed: 3, when: 'walk' } });
+
+    // Hoved, mund og den røde bandana med to flagrende ender.
+    oval(fur, 0, 5.31, 0.12, 0.98, 0.94, 0.85);
+    oval('#301c2c', 0, 4.77, 1.03, 0.54, 0.2, 0.13);
+    oval('#e5797c', 0, 5.15, 1.3, 0.2, 0.13, 0.12);
+    band(red, 0, 5.86, 0.11, 0.994, 0.36, 0.88, { turn: [0, 0, -3], top: 0.222, sides: 32 });
+    oval('#c9142a', 0.9, 5.94, -0.23, 0.22, 0.2, 0.21);
+    for (let i = 0; i < 2; i++) {
+      const ribbon = plate(i ? red : '#ff4240', 0.89, 5.94, -0.23,
+        [[0, 0], [0.39, 0.18], [0.81, 0.12], [1.18, -0.06], [0.72, -0.12], [0.31, -0.13]], 0.085,
+        { turn: [0, 15, i ? -12 : 28], swing: { axis: 'z', deg: 6, speed: 1.2, phase: i } });
+      kit.box({ in: ribbon, color: white, size: pos(0.055, 0.25, 0.093), at: pos(0.79, 0, 0), turn: [0, 0, -16] });
     }
-    kit.cylinder({ ...steel, r: 0.34, h: 0.22, turn: [90, 0, 0], at: [0, 1.11, 0.56] });
-    kit.ring({ ...light, at: [0, 1.11, 0.68], r: 0.265, thick: 0.036 });
-    kit.ball({ ...light, at: [0, 1.11, 0.68], r: 0.16, stretch: [1, 1, 0.48] });
-    kit.gun(0, 1.11, 0.77);
-    kit.cylinder({ ...steel, r: 0.23, top: 0.17, h: 0.26, turn: [90, 0, 0], at: [0, 0.78, -0.56] });
-    kit.ring({ color: '#ff701c', glow: 1, at: [0, 0.78, -0.7], r: 0.19, thick: 0.038 });
-    kit.cone({ ...light, at: [0, 0.78, -0.81], turn: [-90, 0, 0], r: 0.135, h: 0.32 });
-    // Bolte omkring optikken, køleribber og to skrå bryn.
-    for (let i = 0; i < 6; i++) {
-      const a = i * Math.PI / 3;
-      kit.cylinder({ color: gold, metal: 0.6, sides: 6, r: 0.025, h: 0.025,
-        at: [0.316 * Math.cos(a), 1.11 + 0.316 * Math.sin(a), 0.673], turn: [90, 0, 0] });
-    }
+    for (const a of [23, -12]) kit.cone({ color: fur, r: 0.048, h: 0.118, at: pos(-a / 100, 6.24, 0.24), turn: [0, 0, a] });
+    kit.box({ color: dark, size: pos(0.36, 0.145, 0.17), at: pos(0, 5.5, 1.11), round: 0.012 });
+
     for (const s of [-1, 1]) {
-      kit.box({ ...steel, size: [0.41, 0.076, 0.15], at: [s * 0.18, 1.37, 0.675],
-        turn: [0, 0, s * 19], round: 0.015 });
-      kit.box({ ...steel, at: [s * 0.56, 1.05, -0.02], size: [0.21, 0.49, 0.43], round: 0.055 });
-      for (let i = -1; i <= 1; i++) {
-        kit.box({ color: gold, at: [s * 0.67, 1.05 + 0.112 * i, -0.02],
-          size: [0.035, 0.05, 0.29], turn: [-12, 0, 0] });
-      }
+      const phase = s > 0 ? 0 : Math.PI;
+      // Ben og poter bevæges parvis modsat hinanden.
+      const leg = kit.group({ at: pos(0.63 * s, 1.82, 0), turn: [0, 0, 9 * s],
+        swing: { axis: 'x', deg: 21, speed: 2.4, phase, when: 'walk' } });
+      oval(fur, 0.045 * s, -0.9, 0, 0.404, 0.71, 0.39, { in: leg });
+      oval(fur, 0.055 * s, -1.49, 0.18, 0.493, 0.316, 0.755, { in: leg });
+      for (const toe of [-1, 1]) oval(white, 0.05 * s + toe * 0.23, -1.53, 0.66, 0.248, 0.26, 0.36, { in: leg });
+      band(cloth, 0, -0.08, 0, 0.62, 0.765, 0.63, { in: leg, top: 0.128 });
+      band(red, 0, -0.45, 0, 0.625, 0.088, 0.64, { in: leg });
+      kit.box({ in: leg, color: red, at: pos(0.569 * s, -0.12, 0.07), size: pos(0.085, 0.67, 0.1), turn: [0, 0, 8 * s] });
+
+      // Skuldre, overarme og knyttede næver med håndledsbind.
+      oval(fur, s * 1.53, 4.08, -0.04, 0.707, 0.65, 0.74);
+      oval(fur, s * 1.86, 3.48, 0.13, 0.571, 0.75, 0.622, { turn: [0, 0, s * 21] });
+      oval(fur, s * 2.03, 2.84, 0.4, 0.55, 0.74, 0.56, { turn: [-32, 0, -s * 9] });
+      const wrist = { turn: [-35, 0, -s * 10] };
+      band(dark, s * 1.95, 2.41, 0.7, 0.495, 0.42, 0.5, wrist);
+      band(red, s * 1.95, 2.42, 0.7, 0.506, 0.118, 0.512, wrist);
+      oval(fur, s * 1.86, 2.02, 0.99, 0.49, 0.439, 0.481, wrist);
+      oval(white, s * 1.53, 2.06, 1.243, 0.21, 0.24, 0.23, wrist);
+      oval(fur, s * 0.69, 3.85, 0.53, 0.71, 0.56, 0.505, { turn: [0, 0, s * 6] });
+      for (let i = 0; i < 3; i++)
+        oval(fur, s * (0.32 - 0.025 * i), 3.19 - i * 0.33, 0.559 - i * 0.031, 0.321 - i * 0.02, 0.208, 0.217);
+
+      // Asymmetriske ører med rosa inderside, kindtotter og fortænder.
+      const ear = oval(fur, s * 0.72, s > 0 ? 6.8 : 6.7, -0.065, 0.32, 1.05, 0.229,
+        { turn: [-7, 0, s > 0 ? -15 : 23], swing: { axis: 'z', deg: 3, speed: 1.4, phase } });
+      oval('#f1818a', 0, 0.04, 0.66, 0.69, 0.825, 0.37, { in: ear });
+      plate(fur, 0, 5.31, 0.32, [[0.56, 0], [1.25, -0.22], [0.99, -0.31], [1.17, -0.59],
+        [0.88, -0.51], [0.9, -0.8], [0.43, -0.65]].map(([x, y]) => [s * x, y]), 0.36, { round: 0.009 });
+      kit.box({ color: white, size: pos(0.234, 0.414, 0.19), at: pos(s * 0.13, 4.65, 1.18), round: 0.012 });
+      oval(white, s * 0.27, 4.99, 1.057, 0.351, 0.26, 0.277, { turn: [0, 0, s * 11] });
+
+      // Solbriller. Glimt og stel er geometri, ligesom skriften nedenfor.
+      const lens = [[-0.448, 0.156], [0.47, 0.302], [0.412, -0.091], [0.34, -0.235],
+        [0.18, -0.29], [-0.19, -0.29], [-0.34, -0.22], [-0.43, 0.021]];
+      const frame = plate(dark, s * 0.55, 5.43, 0.955, lens.map(([x, y]) => [s * x, y]), 0.153,
+        { turn: [0, s * 18, 0], round: 0.009, rough: 0.26 });
+      plate('#292e4b', 0, 0, 0.114, lens.map(([x, y]) => [s * x * 0.857, y * 0.8]), 0.024, { in: frame });
+      plate('#717b9a', 0, 0, 0.131, [[-0.2, -0.18], [-0.06, -0.18], [0.16, 0.148], [0.025, 0.133]], 0.012, { in: frame });
+      kit.tube({ color: dark, r: 0.018, points: [pos(s, 5.55, 0.82), pos(s, 5.47, 0.15), pos(s * 0.88, 5.37, -0.26)] });
     }
-    kit.cylinder({ ...steel, at: [0, 1.47, 0], r: 0.3, top: 0.23, h: 0.1, sides: 12 });
-    const rotor = kit.group({ at: [0, 1.51, 0], spin: { axis: 'y', speed: 15 } });
-    for (let i = 0; i < 3; i++) {
-      const leaf = kit.group({ in: rotor, turn: [0, 120 * i, 0] });
-      kit.plate({ in: leaf, color: gold, thick: 0.085, round: 0.015,
-        points: [[0, -0.08], [0.28, 0.14], [0.45, 0.48], [0.15, 0.37], [-0.06, 0.1]] });
-    }
-    for (let i = 0; i < 6; i++) {
-      const hip = kit.group({ turn: [0, 30 + 60 * i, 0] });
-      const leg = kit.group({ in: hip, at: [0, 0.55, 0.3],
-        swing: { axis: 'y', deg: 14, speed: 3, phase: (i % 2) * Math.PI, when: 'walk' } });
-      kit.tube({ ...steel, in: leg, points: [[0, 0, 0], [0, 0.09, 0.37], [0, -0.48, 0.52]], r: 0.075 });
-      kit.crystal({ in: leg, at: [0, 0.08, 0.37], r: 0.15, color: rust, faces: 12 });
-      kit.ball({ ...light, in: leg, at: [0, 0.1, 0.49], r: 0.046 });
-      kit.cone({ in: leg, at: [0, -0.4, 0.51], r: 0.09, h: 0.32, turn: [164, 0, 0], color: copper });
-    }
+
+    // RUST i fire konturer fra brystmærket, uden en billedtekstur.
+    const letters = [
+      [[0, 0], [0, 15], [8, 15], [10, 13], [10, 7], [8, 5], [10, 0], [6, 0], [4, 5], [3.5, 5], [3.5, 0]],
+      [[0, 15], [3.5, 15], [3.5, 3], [6.5, 3], [6.5, 15], [10, 15], [10, 2], [8, 0], [2, 0], [0, 2]],
+      [[0, 2], [0, 5], [3.5, 5], [3.5, 3], [6.5, 3], [6.5, 5], [0, 8], [0, 13], [2, 15], [8, 15],
+       [10, 13], [10, 10], [6.5, 10], [6.5, 12], [3.5, 12], [3.5, 10], [10, 7], [10, 2], [8, 0], [2, 0]],
+      [[0, 15], [10, 15], [10, 11.6], [6.9, 11.6], [6.9, 0], [3.1, 0], [3.1, 11.6], [0, 11.6]]
+    ];
+    letters.forEach((shape, i) => {
+      const x = (i - 1.5) * 0.44;
+      const letter = plate(dark, x, 3.86 + 0.094 * x * x, 1.035, shape.map(([u, v]) => [(u - 5) * 0.036, (v - 7.5) * 0.039]), 0.05);
+      if (i === 0) kit.box({ in: letter, color: fur, at: pos(0, 0.097, 0.028), size: pos(0.105, 0.15, 0.045) });
+    });
+    kit.gun(0.46, 0.55, 0.34);
   },
 
   drop(map) {
@@ -137,6 +180,10 @@ export default {
     this.anchorAt = 0;
     this.noise = this.warning = this.tried = this.anchor = null;
     this.fleeing = false;
+    this.origin = { x: me.x, z: me.z };
+    this.previousStill = 0;
+    this.route = null;
+    this.lanes = Array.from({ length: 16 }, (_, i) => dir(i * Math.PI / 8));
     this.lastBoost = 0;
     this.boostUntil = 0;
     this.pickUntil = 0;
@@ -331,6 +378,65 @@ export default {
     this.anchor = dest;
     this.anchorAt = t + (fleeing ? 0.55 : 1.5);
     return dest;
+  },
+
+  // Find en fri rute forbi det område vi allerede har afsøgt. Søg langs
+  // muren og ind mod næste ring, eller på tværs af en fjendes skudlinje.
+  patrol(me, w, e, move) {
+    const z = w.zone, camp = RULES.camp;
+    const walls = this.local.filter(b => this.map.walls.includes(b));
+    const focus = e || this.tracks.get(this.focus);
+    const towardRing = toward(z.next);
+    let best = -Infinity, goal;
+    for (const v of this.lanes) {
+      let end, progress = 0;
+      for (let r = 0.5; r <= 9; r += 0.5) {
+        const p = add(me, v, r);
+        if (this.fence(p) < 0.65 || this.local.some(b => clearance(p, b) < 0.36)) break;
+        end = p;
+        progress = distance(p, this.origin);
+        if (progress >= camp.r + 1.4) break;
+      }
+      if (!end) continue;
+      const d = distance(end);
+      let score = 3 * dot(v, move) - 0.6 * d;
+      score -= 20 * Math.max(0, camp.r + 1.1 - progress);
+      score -= 9 * Math.max(0, distance(end, z) - z.r + 1);
+      if (z.closing || !z.inside) score += 6 * dot(v, towardRing);
+      if (focus) {
+        score -= 5 * Math.abs(dot(v, toward(focus)));
+        if (behindWall(end, focus, this.map.walls)) score += this.fleeing || me.healing ? 12 : -2;
+        if (distance(end, focus) < 8) score -= 6;
+      } else {
+        if (behindWall(end, z, walls)) score += 6;
+        if (walls.some(b => clearance(end, b) < 5)) score += 3;
+      }
+      if (score > best) { best = score; goal = end; }
+    }
+    return goal || z.next;
+  },
+
+  // me.still falder når spillet registrerer et nyt område. Brug en god
+  // margen til de otte sekunder, også når førstehjælp sænker farten.
+  relocate(me, w, e, move, order) {
+    const c = RULES.camp;
+    if (me.still < this.previousStill || me.still === 0) {
+      this.origin = { x: me.x, z: me.z };
+      this.route = null;
+    }
+    this.previousStill = me.still;
+    if (w.zone.r <= c.ring) return move;
+    const mustGo = me.still >= c.warn - 0.9;
+    if (!mustGo && (e || !w.zone.inside || order.take || w.time < this.pickUntil)) {
+      this.route = null;
+      return move;
+    }
+    if (!this.route && !mustGo && (move !== stop || me.still < 1.4)) return move;
+    if (!this.route || me.blocked || distance(this.route) < 0.45) {
+      this.route = this.patrol(me, w, e, move);
+      this.anchorAt = 0;
+    }
+    return toward(this.route);
   },
 
   // Når der er ro, drej hele vejen rundt. Ved kontakt tjek først det hjørne,
@@ -547,12 +653,14 @@ export default {
       }
       if (this.warning.move && !me.healing) move = this.warning.move;
     }
+    move = this.relocate(me, w, e, move, order);
     const dodge = threats.length ? this.dodge(me, w, move, threats) : { move, risk: 0 };
     move = dodge.move;
     const panic = e && retreat && danger && (close || me.hp < 60 || danger > 1);
     const burst = e && e.distance < 7 && (e.weapon === 'shotgun' || e.weapon === 'smg' || facing(e, me) < 0.4);
     const fresh = !this.lastBoost || t - this.lastBoost > 1.4;
-    if (ready && (dodge.risk >= Math.min(7, me.hp) || (fresh && (panic || burst)))) {
+    const behind = me.still >= RULES.camp.time - 1.5 && z.r > RULES.camp.ring;
+    if (ready && (behind || dodge.risk >= Math.min(7, me.hp) || (fresh && (panic || burst)))) {
       const use = this.escape(me, w, e, move, threats, retreat);
       if (use) {
         order.use = use;
@@ -561,7 +669,7 @@ export default {
       }
     }
     if (me.kills > this.kills) {
-      order.say = 'Det var kun overfladerust.';
+      order.say = 'Det regner med gulerødder!';
       this.kills = me.kills;
     }
     return { ...order, move };
