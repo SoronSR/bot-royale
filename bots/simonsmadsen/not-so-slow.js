@@ -6,9 +6,10 @@ const SMOKE_HP = 40; // under det her kaster han røg og flygter
 const WEAK_HP = 30; // en modstander under det her angriber han med det samme
 const REACH = 1.8; // så tæt på skal man være for at samle op
 const KEEP_AWAY = 50; // så langt fra modstandere holder han sig, når han har en sniper
-const JIGGLE = 1; // meter frem og tilbage, mens han skyder
+const JIGGLE = 0.5; // meter frem og tilbage, mens han skyder
 const SECTOR = Math.PI / 4; // så langt til hver side tæller en modstander med i en flugtretning
 const AHEAD = 1.5; // sekunder, han ser fremad, før han kigger sig omkring igen
+const MAGNET = 12; // så langt rækker magneten
 const NEAR = 15; // en sniper så tæt på kører han direkte efter
 const DANGER = 15; // så tæt på en modstander kører han ikke efter liv
 const LAP_POINTS = 8; // punkter på en omgang rundt på banen
@@ -119,7 +120,7 @@ export default {
   about: 'Hipster på rulleskøjter. Henter liv og kommer tilbage',
   color: '#3fa34d',
   move: 'wheels',
-  abilities: ['dash', 'radar', 'smoke'],
+  abilities: ['dash', 'radar', 'smoke', 'magnet'],
 
   design(kit) {
     const skin = '#f2cfb3';
@@ -190,6 +191,7 @@ export default {
     this.neededLife = false;
     this.skip = {}; // ting, han ikke kunne få fat i
     this.hp = me.hp;
+    this.lock = null; // den modstander, han er låst på med sin riffel
     this.fleeing = false; // stikker af, fordi han har mistet liv
     this.turnedFrom = { x: me.x, z: me.z }; // hvor han sidst skiftede side
     this.look = { step: 0, since: 0 }; // hvilken vej han kigger
@@ -290,12 +292,19 @@ export default {
     if (this.weapon && !room) this.weapon = null;
     if (loot.some((l) => wanted(l) && l.distance < REACH)) todo.take = true;
 
+    // Magneten trækker liv og snipere hen til ham, hver gang han er tæt på. Har han en sniper
+    // med skud i, gælder det kun liv.
+    const pullable = (l) => l.distance < MAGNET && (l.what === 'medkit' || (l.what === 'sniper' && !armed));
+    if (me.ready.magnet && loot.some(pullable)) todo.use = 'magnet';
+
     // Skyd på en fjende, der er inden for våbnets rækkevidde. Giver true, når han skyder.
-    const shoot = (enemy) => {
+    // Med only bruger han kun det våben.
+    const shoot = (enemy, only) => {
       // Sniper først. Ellers beholder han sit våben, så længe det rækker.
       const loaded = me.weapons.filter((w) => w.ammo + w.reserve > 0);
       const reaches = loaded.filter((w) => w.id !== 'pistol' && WEAPONS[w.id].range >= enemy.distance);
       const best =
+        loaded.find((w) => w.id === only) ||
         loaded.find((w) => w.id === 'sniper') ||
         reaches.find((w) => w.id === me.weapon) ||
         reaches[0] ||
@@ -329,11 +338,14 @@ export default {
     const inTheWay = (point) =>
       dangers.find((e) => distanceToPath(e, me, point) < Math.min(DANGER, distance(me, e) - 0.5));
 
-    // 1 meter frem og tilbage på tværs af modstanderen, så han er svær at ramme. Har han været
+    // En halv meter frem og tilbage på tværs af modstanderen, så han er svær at ramme. Har han været
     // for længe det samme sted, bliver han ved til samme side, for ellers koster det liv.
     const jiggle = (enemy) => {
       const across = around(enemy, 1);
-      const moved = Math.abs((me.x - this.turnedFrom.x) * across.x + (me.z - this.turnedFrom.z) * across.z);
+      const moved =
+        ((me.x - this.turnedFrom.x) * across.x + (me.z - this.turnedFrom.z) * across.z) * this.side;
+      // Hjulene skrider, når han vender. Mål først den halve meter fra det sted, hvor han er vendt helt om.
+      if (moved < 0) this.turnedFrom = { x: me.x, z: me.z };
       if ((me.still < 6 && moved >= JIGGLE) || (me.blocked && !this.wasBlocked)) {
         this.side = -this.side;
         this.turnedFrom = { x: me.x, z: me.z };
@@ -346,12 +358,14 @@ export default {
     };
 
     // Frem og tilbage foran modstanderen. Med sniper bakker han, til der er 50 meter.
-    const dance = (enemy) => {
+    // Siden tæller dobbelt, så han sætter hårdt af, også når han samtidig skal et andet sted hen.
+    const hard = (way) => ({ x: way.x * 2, z: way.z * 2 });
+    const dance = (enemy, keepAway = armed) => {
       jiggle(enemy);
       const gap = distance(me, enemy);
       const sideways = around(enemy, this.side);
-      if (armed && gap > WEAPONS.sniper.range) return goTo(enemy);
-      const ways = armed && gap < KEEP_AWAY ? [mix(away(enemy), sideways), away(enemy)] : [];
+      if (keepAway && gap > WEAPONS.sniper.range) return goTo(enemy);
+      const ways = keepAway && gap < KEEP_AWAY ? [mix(away(enemy), hard(sideways)), away(enemy)] : [];
       ways.push(sideways, around(enemy, -this.side));
       // Ikke ud i stormen, ud til kanten eller hen til en anden modstander
       const open = (way) => {
@@ -388,7 +402,7 @@ export default {
       shoot(enemy);
       if (!canSee(enemy) || enemy.distance > WEAPONS[me.weapon].range) return;
       jiggle(enemy);
-      todo.move = mix(todo.move, around(enemy, this.side));
+      todo.move = mix(todo.move, hard(around(enemy, this.side)));
     };
 
     // En modstander under 30 HP, som et af hans våben kan nå
@@ -399,11 +413,44 @@ export default {
     const hurt = me.hp < this.hp && world.zone.inside;
     this.hp = me.hp;
 
+    // Kill mode: har han en riffel med skud i og mere liv end modstanderen, låser han sig fast,
+    // til modstanderen er død, eller han ikke længere har mest liv.
+    const rifle = me.weapons.some((w) => w.id === 'rifle' && w.ammo + w.reserve > 0);
+    const locked = this.lock && world.enemies.find((e) => e.id === this.lock.id);
+    if (locked) this.lock.hp = locked.hp;
+    if (this.lock && (!rifle || this.lock.hp >= me.hp || !this.known[this.lock.id])) this.lock = null;
+    if (!this.lock && rifle) {
+      const target = world.enemies.find((e) => e.hp < me.hp);
+      if (target) this.lock = { id: target.id, hp: target.hp };
+    }
+    const prize = this.lock && world.enemies.find((e) => e.id === this.lock.id);
+
     // Ud af stormen først
     if (!world.zone.inside) {
       skate(world.zone);
-      if (weak || world.enemies[0]) shoot(weak || world.enemies[0]);
+      if (prize) shoot(prize, 'rifle');
+      else if (weak || world.enemies[0]) shoot(weak || world.enemies[0]);
       return todo;
+    }
+
+    // Kill mode går forud for alt andet
+    if (this.lock) {
+      this.cover = null;
+      this.fleeing = false;
+      this.hop = null;
+      this.peek = null;
+      if (prize) {
+        shoot(prize, 'rifle');
+        todo.move = prize.distance > WEAPONS.rifle.range ? goTo(prize) : dance(prize, false);
+        return todo;
+      }
+      // Ude af syne: kør hen, hvor han sidst var, medmindre det er ude i stormen
+      const last = this.known[this.lock.id];
+      if (!inStorm(last)) {
+        skate(last);
+        return todo;
+      }
+      this.lock = null;
     }
 
     // Er en modstander svag, så glem alt andet
@@ -416,6 +463,7 @@ export default {
     // Er radaren klar, bruger han den først. Ellers tjekker han de pladser, han husker.
     const speedUp = (point) => {
       if (me.hp < SMOKE_HP && me.ready.smoke) return; // røgen kommer først
+      if (todo.use === 'magnet') return;
       if (me.ready.radar || world.time - this.scanAt < 0.12) return; // vent på svar fra radaren
       if (!me.ready.dash || distance(me, point) <= 7 || !canSee(point) || inTheWay(point)) return;
       todo.use = { id: 'dash', x: point.x, z: point.z };
