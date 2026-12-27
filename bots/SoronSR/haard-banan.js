@@ -2,10 +2,12 @@
 
 // Våben fra bedst til dårligst. Raketstyret er ikke med, for det tager den aldrig
 const BEST = ['sniper', 'rifle', 'shotgun', 'smg', 'pistol'];
+const TOP = ['sniper', 'rifle']; // dem går den efter før alle andre våben
+const HEAL_HP = 50; // her bruger den et medkit, den har på sig
 const LOW_HP = 30;
 const MEDKIT_RANGE = 20;
 const AMMO_RANGE = 10;
-const DUEL_RANGE = 5; // så tæt på må sniper og nødvendigt liv afbryde en duel
+const DUEL_RANGE = 5; // så tæt på må sniper, rifle og nødvendigt liv afbryde en duel
 const LOW_AMMO = 0.2; // del af snipermagasinet, der er tilbage
 const ZONE_DEPTH = 10; // så langt fra kanten må den gå for at samle op eller søge dækning
 const STORM_WARNING = 5; // sekunder før stormen flytter sig
@@ -126,6 +128,7 @@ export default {
     this.stop = null; // punktet, den er på vej til langs stormens kant
     this.kills = me.kills;
     this.tauntUntil = 0;
+    this.left = null; // det tomme våben, den sidst har byttet væk
     this.detour = null; // den ting, den henter midt i en duel
   },
 
@@ -167,7 +170,14 @@ export default {
   // ---------- Hukommelse ----------
 
   remember(me, world) {
-    for (const item of world.loot) this.items[item.id] = { ...item };
+    for (const item of world.loot) {
+      // Et tomt våben, den lige har lagt fra sig, samler den ikke op igen
+      const left = this.left;
+      if (left && !this.items[item.id] && item.what === left.what && world.time - left.time < 1 && distance(me, item) < 3) {
+        this.skip[item.id] = Infinity;
+      }
+      this.items[item.id] = { ...item };
+    }
     const seen = new Set(world.loot.map((item) => item.id));
     for (const id of Object.keys(this.items)) {
       const item = this.items[id];
@@ -337,14 +347,14 @@ export default {
       return;
     }
 
-    // 4. Lavt HP: heal, find et medkit eller søg dækning
+    // 4. Heal, hvis den har et medkit på sig. Med lavt HP finder den et eller søger dækning
+    if (me.hp <= HEAL_HP && me.medkits > 0 && !foes.length) {
+      act.heal = true;
+      return;
+    }
     if (low) {
-      if (me.medkits > 0 && !foes.length) {
-        act.heal = true;
-        return;
-      }
       if (me.medkits === 0 && loot?.what === 'medkit') {
-        act.move = goTo(loot);
+        act.move = this.reach(me, loot);
         return;
       }
       const threat = target ?? this.duel;
@@ -357,13 +367,13 @@ export default {
 
     // 5. Lige efter landing: hent et våben
     if (!armed && loot && loot.what !== 'medkit') {
-      act.move = goTo(loot);
+      act.move = this.reach(me, loot);
       return;
     }
 
-    // Midt i en duel: hent sniper eller nødvendigt liv, der ligger tæt på
+    // Midt i en duel: hent sniper, rifle eller nødvendigt liv, der ligger tæt på
     if (detour) {
-      act.move = goTo(loot);
+      act.move = this.reach(me, loot);
       return;
     }
 
@@ -406,7 +416,7 @@ export default {
 
     // 7. Uden for duel: saml op
     if (loot) {
-      act.move = goTo(loot);
+      act.move = this.reach(me, loot);
       return;
     }
 
@@ -526,6 +536,11 @@ export default {
     const sniper = me.weapons.find((w) => w.id === 'sniper');
     const wantsAmmo = calm && !!sniper && sniper.ammo <= (this.full.sniper ?? 0) * LOW_AMMO;
     const mine = Math.max(...me.weapons.filter(usable).map((w) => rank(w.id)), 0);
+    // Sniper og rifle før de andre våben, og ellers det nærmeste
+    const better = (a, b) => {
+      const top = TOP.includes(a.what);
+      return top === TOP.includes(b.what) ? distance(me, a) < distance(me, b) : top;
+    };
     let weapon = null;
     let medkit = null;
     let ammo = null;
@@ -535,7 +550,7 @@ export default {
       if (duelling) {
         // Når den først er på vej, slipper den ikke tingen igen, før den er samlet op
         if (d > DUEL_RANGE && this.detour !== item.id) continue;
-        const needed = item.what === 'medkit' ? low && me.medkits === 0 : item.what === 'sniper';
+        const needed = item.what === 'medkit' ? low && me.medkits === 0 : TOP.includes(item.what);
         if (!needed) continue;
       }
       if (item.what === 'medkit') {
@@ -543,7 +558,7 @@ export default {
         if ((d <= MEDKIT_RANGE || low) && (!medkit || d < distance(me, medkit))) medkit = item;
       } else if (item.what === 'ammo') {
         if (wantsAmmo && d <= AMMO_RANGE && (!ammo || d < distance(me, ammo))) ammo = item;
-      } else if (rank(item.what) > mine && (!weapon || d < distance(me, weapon))) {
+      } else if (rank(item.what) > mine && (!weapon || better(item, weapon))) {
         weapon = item;
       }
     }
@@ -560,12 +575,19 @@ export default {
     return pick;
   },
 
+  // Går helt hen til tingen
+  reach(me, loot) {
+    const d = distance(me, loot);
+    return d < 1.8 && d > 0.2 ? toward(loot) : goTo(loot);
+  },
+
   grab(act, me, loot) {
     const d = distance(me, loot);
     if (d > 3 || act.heal) return;
 
     // Er begge pladser fulde, tager den det dårligste våben i hånden, før den bytter
     const found = me.weapons.filter((w) => w.id !== 'pistol');
+    let empty = null;
     if (rank(loot.what) > 0 && found.length >= 2) {
       const value = (w) => (usable(w) ? rank(w.id) : -1);
       const worst = found.reduce((a, b) => (value(b) < value(a) ? b : a));
@@ -576,8 +598,15 @@ export default {
         return;
       }
       delete act.weapon;
+      if (!usable(worst)) empty = worst.id;
     }
-    if (d < 1.8) act.take = true;
+
+    // Ligger der andet tættere på, går den nærmere først, så den ikke bytter noget væk ved en fejl
+    const other = Object.values(this.items).some((item) => item.id !== loot.id && distance(me, item) < Math.min(d, 1.8));
+    if (d < 1.8 && (!other || d < 0.3)) {
+      act.take = true;
+      if (empty) this.left = { what: empty, time: this.time };
+    }
   },
 
   // ---------- Evner ----------
