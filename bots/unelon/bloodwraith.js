@@ -3,9 +3,12 @@
 const RAAB = ['Rejs jer, mine døde!', 'Dit blod er mit!', 'Jeg forbander dig!', 'Mine monstre er sultne!', 'Blodfængslet venter dig!', 'Døden er kun begyndelsen!'];
 const UDVIKLET = ['', 'Monstrene vokser!', 'De bliver stærkere!', 'Tredje udvikling!', 'Parasitkongen vågner!', 'Bøj jer for kongen!'];
 
+// Raketten rammer alt inden for 4 meter, også ham selv, så tættere på end det her bruger han noget andet
+const RAKET_MIN = 8;
+
 export default {
   name: 'Bloodwraith',
-  about: 'Nekromantiker, der svæver, teleporterer og jager den svageste',
+  about: 'Nekromantiker, der jager raketstyret og den svageste',
   color: '#b3122e',
   move: 'hover',
   abilities: ['blink', 'decoy', 'smoke'],
@@ -88,8 +91,9 @@ export default {
     this.kills = 0;
   },
 
-  pick(me, d) {
-    const order = d < 8 ? ['shotgun', 'smg', 'rifle', 'pistol', 'sniper', 'rocket'] : d < 24 ? ['rifle', 'smg', 'rocket', 'sniper', 'pistol', 'shotgun'] : ['sniper', 'rifle', 'rocket', 'smg', 'pistol', 'shotgun'];
+  // raketstyret kommer først på mellemafstand, og længere ude når fjenderne står i klump
+  pick(me, d, crowd = false) {
+    const order = d < RAKET_MIN ? ['shotgun', 'smg', 'rifle', 'pistol', 'sniper'] : d < (crowd ? 32 : 24) ? ['rocket', 'rifle', 'smg', 'sniper', 'pistol', 'shotgun'] : ['sniper', 'rifle', 'rocket', 'smg', 'pistol', 'shotgun'];
     const have = (f) => order.find((g) => me.weapons.some((w) => w.id === g && f(w)));
     return have((w) => w.ammo > 0) || have((w) => w.reserve > 0) || 'pistol';
   },
@@ -105,10 +109,17 @@ export default {
     }
     // jager den svageste af dem, der er nogenlunde lige tæt på
     const e = [...world.enemies].sort((a, b) => a.distance + a.hp * 0.12 - b.distance - b.hp * 0.12)[0];
-    if (!z.inside) return { move: goTo(z.next), aim: e ? lead(e) : z.next, fire: !!e, use: { id: 'blink', x: z.next.x, z: z.next.z }, say };
+    if (!z.inside) return { move: goTo(z.next), aim: e ? lead(e) : z.next, fire: !!e && (me.weapon !== 'rocket' || e.distance >= RAKET_MIN), use: { id: 'blink', x: z.next.x, z: z.next.z }, say };
+
+    // raketstyr på jorden: har han fuldt, tager han det dårligste våben i hånden, så det er det, der bliver byttet ud
+    const raket = me.weapons.some((w) => w.id === 'rocket') ? null : world.loot.find((l) => l.what === 'rocket'),
+      swap = raket && raket.distance < 3 && me.weapons.length > 2 ? ['sniper', 'shotgun', 'smg', 'rifle'].find((g) => me.weapons.some((w) => w.id === g)) : null;
 
     if (e) {
-      const gun = this.pick(me, e.distance),
+      const crowd = world.enemies.some((o) => o !== e && distance(o, e) < 4),
+        gun = swap || this.pick(me, e.distance, crowd),
+        safe = gun !== 'rocket' || (e.distance >= RAKET_MIN && canSee(lead(e, gun)) && !world.enemies.some((o) => o.distance < 6)),
+        grab = raket && raket.distance < 10 && raket.distance < e.distance,
         range = WEAPONS[gun].range,
         back = away(e),
         round = around(e, this.side),
@@ -120,10 +131,11 @@ export default {
       else if (weak && me.ready.smoke) use = { id: 'smoke', x: me.x + toward(e).x * 4, z: me.z + toward(e).z * 4 };
       else if (world.hits.length || me.hp < 80) use = 'decoy';
       return {
-        move: e.distance > range ? goTo(e) : { x: round.x + pull.x * 0.9, z: round.z + pull.z * 0.9 },
+        move: grab ? goTo(raket) : e.distance > range ? goTo(e) : { x: round.x + pull.x * 0.9, z: round.z + pull.z * 0.9 },
         aim: lead(e, gun),
         weapon: gun,
-        fire: e.distance < range * 0.95 && off < 0.2,
+        fire: safe && e.distance < range * 0.95 && off < (gun === 'rocket' ? 0.07 : 0.2),
+        take: !!grab,
         use,
         say: say || RAAB[Math.floor(random(0, RAAB.length))],
       };
@@ -136,10 +148,10 @@ export default {
       this.still = t + 3.1;
       return { use: 'repair', say: 'Jeg drikker jeres liv' };
     }
-    const loot = world.loot.find((l) =>
+    const loot = raket || world.loot.find((l) =>
       l.what === 'medkit' ? me.medkits < 3 : l.what === 'ammo' ? me.weapons.some((w) => w.id !== 'pistol' && w.reserve < WEAPONS[w.id].mag) : me.weapons.length < 3 && !me.weapons.some((w) => w.id === l.what),
     );
-    if (loot) return { move: goTo(loot), aim: loot, take: true, use: loot.distance < 11 ? 'magnet' : null, say };
+    if (loot) return { move: goTo(loot), aim: loot, take: true, weapon: swap, use: loot.distance < 11 ? 'magnet' : null, say };
 
     const seen = world.radar.sort((a, b) => distance(a) - distance(b))[0];
     if (seen && me.hp > 60 && me.weapons.length > 1) this.goal = seen;
