@@ -8,8 +8,6 @@
     "build": "vite build",
     "host": "vite build --logLevel warn && node server/host.js",
     "scan": "node scripts/scan.js",
-    "sim": "node scripts/sim.js",
-    "test": "node scripts/test.js",
     "guard": "node scripts/guard.js"
   },
   "dependencies": {

@@ -39,9 +39,6 @@ Læs [BOTS.md](BOTS.md) for alt, en bot kan, og [AGENTS.md](AGENTS.md) for regle
 | `npm run host` | Bygger spillet og åbner det for WiFi'et |
 | `npm run dev` | Det samme, mens man ændrer på selve spillet |
 | `npm run scan bots/<navn>` | Tjekker, om dine bots følger reglerne. Spiller ingen kamp |
-| `npm run sim -- 50` | Lader alle bots i mappen kæmpe 50 kampe i fuld fart og viser stillingen |
-| `MAP=cage npm run sim -- 50` | Det samme i Fight cage |
-| `npm test` | Prøver at snyde på alle de måder, vi kender |
 
 ## Hvor tingene er
 

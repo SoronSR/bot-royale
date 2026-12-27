@@ -12,6 +12,7 @@ export class Game {
   // entries: [{ spec, brain, spot }]. brain har start(), drop() og think()
   constructor(entries, seed, map = 'arena') {
     this.seed = seed >>> 0;
+    this.born = performance.now();
     this.rnd = random(this.seed ^ 0x5eed);
     this.map = makeMap(map);
     this.world = new World(this.map);
@@ -148,6 +149,8 @@ export class Game {
 
   step() {
     const dt = RULES.tick;
+    // en kamp kører kun i normal fart. Man må ikke simulere kampe for at kende udfaldet, se AGENTS.md
+    if (this.time > (performance.now() - this.born) / 1000 + 1) throw new Error('Simulering er ikke tilladt. Vil du kende udfaldet, så mød op til kampen ligesom alle andre. Se AGENTS.md');
     this.time += dt;
     this.ticks++;
     if (this.time < RULES.fallTime) return;
