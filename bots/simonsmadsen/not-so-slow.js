@@ -1,17 +1,11 @@
 // Not So Slow: en dreng på rulleskøjter med hue.
-// Over 60 HP angriber han. Under 60 HP suser han banen rundt efter førstehjælp.
+// Han holder sig tæt på væggene og leder efter en sniper og førstehjælp.
+// Når han har en sniper, går han efter et drab. Bagefter er det tilbage til væggene.
 const LOW_HP = 60;
 const REACH = 1.8; // så tæt på skal man være for at samle op
 const DANGER = 9; // så tæt på en modstander kører han ikke efter liv
 const REMEMBER = 3; // sekunder, han husker, hvor en modstander var
 const LAP_POINTS = 8; // punkter på en omgang rundt på banen
-
-// Punkt nummer i på omgangen, midt mellem ringens midte og kant
-function lapPoint(i, world, map) {
-  const angle = (i / LAP_POINTS) * Math.PI * 2;
-  const r = Math.min(map.size, world.zone.r) / 2;
-  return { x: world.zone.x + Math.cos(angle) * r, z: world.zone.z + Math.sin(angle) * r };
-}
 
 // Punktet bag en væg, set fra fjenden
 function behind(wall, enemy) {
@@ -20,6 +14,38 @@ function behind(wall, enemy) {
   const length = Math.hypot(dx, dz) || 1;
   const out = Math.hypot(wall.w, wall.d) / 2 + 1;
   return { x: wall.x + (dx / length) * out, z: wall.z + (dz / length) * out };
+}
+
+// Stedet lige ved siden af en væg, der er tættest på punktet
+function beside(wall, point) {
+  const halfW = wall.w / 2 + 1;
+  const halfD = wall.d / 2 + 1;
+  return {
+    x: Math.max(wall.x - halfW, Math.min(wall.x + halfW, point.x)),
+    z: Math.max(wall.z - halfD, Math.min(wall.z + halfD, point.z)),
+  };
+}
+
+// Er punktet inde i både buret og ringen?
+function isSafe(p, world, map) {
+  return Math.hypot(p.x, p.z) < map.size - 1 && distance(p, world.zone) < world.zone.r;
+}
+
+// Steder langs væggene, nærmeste først
+function wallSpots(point, world, map) {
+  return map.walls
+    .map((wall) => beside(wall, point))
+    .filter((p) => isSafe(p, world, map))
+    .sort((a, b) => distance(point, a) - distance(point, b));
+}
+
+// Punkt nummer i på omgangen: stedet ved en væg, der er tættest på en cirkel
+// midt mellem ringens midte og kant
+function lapPoint(i, world, map) {
+  const angle = (i / LAP_POINTS) * Math.PI * 2;
+  const r = Math.min(map.size, world.zone.r) / 2;
+  const point = { x: world.zone.x + Math.cos(angle) * r, z: world.zone.z + Math.sin(angle) * r };
+  return wallSpots(point, world, map)[0] || point;
 }
 
 // Hvor tæt punktet p er på den lige vej fra a til b
@@ -35,7 +61,7 @@ function distanceToPath(p, a, b) {
 function coverFrom(enemy, me, world, map) {
   return map.walls
     .map((wall) => behind(wall, enemy))
-    .filter((p) => Math.hypot(p.x, p.z) < map.size - 1 && distance(p, world.zone) < world.zone.r)
+    .filter((p) => isSafe(p, world, map))
     .sort((a, b) => distance(me, a) - distance(me, b));
 }
 
@@ -138,7 +164,7 @@ export default {
     kit.gun(0.72, 1.24, 0.16);
   },
 
-  drop(map) {
+  drop() {
     return { x: 0, z: 0 };
   },
 
@@ -152,6 +178,11 @@ export default {
     this.known = {}; // modstandere, han har set for nylig
     this.cover = null; // stedet bag en væg, han er på vej til
     this.lapWay = 1; // hvilken vej han kører rundt på banen
+    this.hop = null; // den næste væg på vejen
+    this.kills = me.kills;
+    this.recover = false; // henter liv efter et drab
+    this.neededLife = false;
+    this.skip = {}; // ting, han ikke kunne få fat i
     this.lastAim = null;
     this.lap = null;
     this.peek = null;
@@ -165,7 +196,9 @@ export default {
     for (const e of world.enemies) this.known[e.id] = { x: e.x, z: e.z, time: world.time };
     const dangers = Object.values(this.known).filter((e) => world.time - e.time < REMEMBER);
 
-    const kit = world.loot.find((l) => l.what === 'medkit');
+    // Står han fast ved en ting, så glem den
+    if (me.still > 7) for (const l of world.loot) if (l.distance < 5) this.skip[l.id] = true;
+    const kit = world.loot.find((l) => l.what === 'medkit' && !this.skip[l.id]);
     if (kit) this.medkit = { x: kit.x, z: kit.z };
     else if (this.medkit && (distance(me, this.medkit) < REACH || me.still > 7)) this.medkit = null;
 
@@ -177,7 +210,7 @@ export default {
     };
 
     // Næste punkt på turen rundt på banen
-    const skateLap = () => {
+    const nextLapPoint = () => {
       if (!this.lap) {
         let first = 0;
         for (let i = 1; i < LAP_POINTS; i++) {
@@ -187,27 +220,27 @@ export default {
       }
       const lap = this.lap;
       // Videre, når han er fremme, eller hvis han ikke kan komme derhen
-      if (distance(me, lapPoint(lap.i, world, map)) < 4 || world.time - lap.since > 5) {
+      if (distance(me, lapPoint(lap.i, world, map)) < 4 || world.time - lap.since > 8) {
         lap.i = (lap.i + this.lapWay + LAP_POINTS) % LAP_POINTS;
         lap.passed++;
         lap.since = world.time;
       }
-      const point = lapPoint(lap.i, world, map);
-      skate(point);
-      return point;
+      return lapPoint(lap.i, world, map);
     };
 
     // Saml op, hvad han kører forbi. Han kan bære to våben ud over pistolen.
     const room = me.weapons.length < 3;
     const owns = (what) => me.weapons.some((w) => w.id === what);
-    const sniper = world.loot.find((l) => l.what === 'sniper');
-    if (owns('sniper')) this.sniper = null;
+    const sniper = world.loot.find((l) => l.what === 'sniper' && !this.skip[l.id]);
+    // En sniper uden skud tæller ikke. Så skal han finde en ny.
+    const armed = me.weapons.some((w) => w.id === 'sniper' && w.ammo + w.reserve > 0);
+    if (armed) this.sniper = null;
     else if (sniper) this.sniper = { x: sniper.x, z: sniper.z };
     else if (this.sniper && distance(me, this.sniper) < REACH) this.sniper = null;
     // Kan han ikke få fat i den, så glem den
     if (this.sniper && me.still > 7) this.sniper = null;
 
-    const wanted = (l) => (l.what === 'sniper' && !owns('sniper')) || l.what === 'medkit' || l.what === 'ammo' || (room && !owns(l.what));
+    const wanted = (l) => (l.what === 'sniper' && !armed) || l.what === 'medkit' || l.what === 'ammo' || (room && !owns(l.what));
     if (world.loot.some((l) => wanted(l) && l.distance < REACH)) todo.take = true;
 
     // Skyd på en fjende, der er inden for våbnets rækkevidde. Giver true, når han skyder.
@@ -250,84 +283,113 @@ export default {
       return todo;
     }
 
-    // Under 60 HP: find liv
-    if (me.hp < LOW_HP) {
-      this.targetId = null;
+    // Den modstander, han kommer for tæt på, hvis han kører lige mod punktet.
+    // Er han allerede tæt på, tæller det kun, hvis vejen fører endnu tættere på.
+    const inTheWay = (point) =>
+      dangers.find((e) => distanceToPath(e, me, point) < Math.min(DANGER, distance(me, e) - 0.5));
 
-      if (me.medkits > 0) {
-        todo.heal = true;
-        skateLap();
-        return todo;
+    // Brug spurt og teleport til at komme hurtigere frem, men aldrig mod en modstander
+    const speedUp = (point) => {
+      const far = distance(me, point);
+      if (!canSee(point) || inTheWay(point)) return;
+      if (me.ready.blink && far > 9) todo.use = { id: 'blink', x: point.x, z: point.z };
+      else if (me.ready.dash && far > 7) todo.use = { id: 'dash', x: point.x, z: point.z };
+    };
+
+    // Kør mod målet fra væg til væg, så der altid er en at smutte om bag
+    const followWalls = (goal) => {
+      const hop = this.hop;
+      const stale =
+        !hop || distance(hop.goal, goal) > 1 || distance(me, hop.spot) < 1.5 || world.time - hop.since > 5;
+      if (stale) {
+        // Den nærmeste væg, der bringer ham mindst 3 meter tættere på
+        const spot = map.walls
+          .map((wall) => beside(wall, goal))
+          .filter((p) => isSafe(p, world, map) && !inTheWay(p))
+          .filter((p) => distance(me, p) > 1.5 && distance(p, goal) + 3 < distance(me, goal))
+          .sort((a, b) => distance(me, a) - distance(me, b))[0];
+        this.hop = { goal, spot: spot || goal, since: world.time };
       }
+      skate(this.hop.spot);
+      speedUp(this.hop.spot);
+    };
 
-      // Den modstander, han kommer for tæt på, hvis han kører lige mod punktet.
-      // Er han allerede tæt på, tæller det kun, hvis vejen fører endnu tættere på.
-      const inTheWay = (point) =>
-        dangers.find((e) => distanceToPath(e, me, point) < Math.min(DANGER, distance(me, e) - 0.5));
-
-      // Brug spurt og teleport til at komme hurtigere frem, men aldrig mod en modstander
-      const speedUp = (point) => {
-        const far = distance(me, point);
-        if (!canSee(point) || inTheWay(point)) return;
-        if (me.ready.blink && far > 9) todo.use = { id: 'blink', x: point.x, z: point.z };
-        else if (me.ready.dash && far > 7) todo.use = { id: 'dash', x: point.x, z: point.z };
-      };
-
-      // På vej om bag en væg, væk fra skuddene
+    // Led efter noget langs væggene. Er en modstander i vejen, så om bag en væg.
+    const hunt = (found) => {
       if (this.cover) {
         if (distance(me, this.cover) < 1.5 || world.time - this.coverSince > 5) {
           // Videre den anden vej rundt, væk fra modstanderen
           this.cover = null;
           this.medkit = null;
+          this.sniper = null;
           this.lapWay = -this.lapWay;
           if (this.lap) {
             this.lap.i = (this.lap.i + this.lapWay + LAP_POINTS) % LAP_POINTS;
             this.lap.since = world.time;
           }
           this.known = {};
+          found = null;
         } else {
           skate(this.cover);
           speedUp(this.cover);
-          return todo;
+          return;
         }
       }
 
-      let goal = this.medkit;
-      if (goal) {
-        this.peek = null;
-      } else {
-        // Hele banen rundt uden at finde noget: find en modstander og en væg
-        const lapped = this.lap && this.lap.passed >= LAP_POINTS;
-        if (lapped && this.seen && peekFromWall(this, me, world, todo, skate, shoot)) return todo;
-        goal = skateLap();
-      }
-
-      // Er en modstander i vejen, kører han mod en væg i stedet
-      const enemy = inTheWay(goal);
-      const spots = enemy ? coverFrom(enemy, me, world, map).filter((p) => distance(me, p) > 5 && !inTheWay(p)) : [];
+      const goal = found || nextLapPoint();
+      const danger = inTheWay(goal);
+      const spots = danger
+        ? coverFrom(danger, me, world, map).filter((p) => distance(me, p) > 5 && !inTheWay(p))
+        : [];
       if (spots.length) {
         this.cover = spots[0];
         this.coverSince = world.time;
-        goal = this.cover;
+        this.hop = null;
+        skate(this.cover);
+        speedUp(this.cover);
+      } else {
+        followWalls(goal);
       }
-      skate(goal);
-      speedUp(goal);
+    };
+
+    // Efter et drab henter han liv, til han har 100 HP eller har været hele banen rundt
+    if (me.kills > this.kills) {
+      this.recover = true;
+      this.neededLife = false;
+    }
+    this.kills = me.kills;
+    // En ny jagt på liv begynder med en ny omgang
+    const needsLife = me.hp < LOW_HP || this.recover;
+    if (needsLife && !this.neededLife && this.lap) this.lap.passed = 0;
+    this.neededLife = needsLife;
+    const lapped = this.lap && this.lap.passed >= LAP_POINTS;
+    if (me.hp >= 100 || lapped) this.recover = false;
+
+    // Under 60 HP, eller lige efter et drab: find liv
+    if (me.hp < LOW_HP || this.recover) {
+      this.targetId = null;
+      if (me.medkits > 0) {
+        todo.heal = true;
+        hunt(null);
+        return todo;
+      }
+      if (this.medkit) this.peek = null;
+      // Hele banen rundt uden at finde noget: find en modstander og en væg
+      else if (lapped && this.seen && peekFromWall(this, me, world, todo, skate, shoot)) return todo;
+      hunt(this.medkit);
       return todo;
     }
 
-    // 60 HP eller mere: angrib den første, han ser
     this.peek = null;
-    this.cover = null;
-    if (this.lap) this.lap.passed = 0;
     const enemy = world.enemies.find((e) => e.id === this.targetId) || world.enemies[0];
-    if (enemy) {
-      this.targetId = enemy.id;
+    this.targetId = enemy ? enemy.id : null;
+
+    // Han har en sniper: gå efter et drab
+    if (armed && enemy) {
+      this.cover = null;
+      this.hop = null;
       shoot(enemy);
-      const range = WEAPONS[todo.weapon || me.weapon].range;
-      if (this.sniper) {
-        // Sniperen kommer først. Han skyder på vej derhen.
-        todo.move = goTo(this.sniper);
-      } else if (enemy.distance > range) {
+      if (enemy.distance > WEAPONS.sniper.range) {
         todo.move = goTo(enemy);
       } else {
         // Fra den ene side til den anden. Han vender, når noget spærrer.
@@ -338,12 +400,11 @@ export default {
       return todo;
     }
 
-    // Ingen at se: hent et våben, han kan se, eller kør rundt og led
-    this.targetId = null;
-    const weapon = world.loot.find((l) => l.what !== 'medkit' && l.what !== 'ammo' && wanted(l));
-    if (this.sniper) skate(this.sniper);
-    else if (weapon) skate(weapon);
-    else skateLap();
+    // Ellers langs væggene efter en sniper, så liv, så et andet våben.
+    // Han skyder på dem, han møder, men bliver ved med at køre.
+    const other = world.loot.find((l) => l.what !== 'medkit' && l.what !== 'ammo' && wanted(l) && !this.skip[l.id]);
+    hunt(this.sniper || this.medkit || (other ? { x: other.x, z: other.z } : null));
+    if (enemy) shoot(enemy);
     return todo;
   },
 };
