@@ -9,11 +9,12 @@ const MEDKIT_RANGE = 20;
 const AMMO_RANGE = 10;
 const DUEL_RANGE = 5; // så tæt på må sniper, rifle og nødvendigt liv afbryde en duel
 const LOW_AMMO = 0.2; // del af snipermagasinet, der er tilbage
-const ZONE_DEPTH = 10; // så langt fra kanten må den gå for at samle op eller søge dækning
+const SMOKE_TIME = 2; // så længe skyder den videre gennem røg
 const STORM_WARNING = 5; // sekunder før stormen flytter sig
 
 const rank = (id) => (BEST.includes(id) ? BEST.length - BEST.indexOf(id) : 0);
-const usable = (w) => w.id === 'pistol' || w.ammo > 0 || w.reserve > 0;
+// Våben uden for listen, altså raketstyret, bruger den aldrig
+const usable = (w) => BEST.includes(w.id) && (w.id === 'pistol' || w.ammo > 0 || w.reserve > 0);
 const angleGap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 
 // Går den lige linje fra a til b gennem kassen?
@@ -128,6 +129,8 @@ export default {
     this.stop = null; // punktet, den er på vej til langs stormens kant
     this.kills = me.kills;
     this.tauntUntil = 0;
+    this.lastSeen = null; // hvor den sidst så og sigtede på sin modstander
+    this.smoke = null; // modstanderen er forsvundet i røg
     this.left = null; // det tomme våben, den sidst har byttet væk
     this.detour = null; // den ting, den henter midt i en duel
   },
@@ -144,6 +147,7 @@ export default {
     const armed = me.weapons.some((w) => w.id !== 'pistol' && usable(w));
 
     this.updateDuel(world, target, shooters);
+    const smoke = this.watchSmoke(me, world);
 
     const act = {};
     // Ammunition henter den kun, når der ikke er fare for en duel
@@ -155,8 +159,8 @@ export default {
     // Duellen er på pause imens. Den husker, hvor fjenden var, og fortsætter bagefter
     if (detour) this.duel.seen = world.time;
 
-    this.steer(act, me, world, { ring, foes, shooters, target, low, armed, loot, detour });
-    this.shoot(act, me, world, { foes, shooters, target, low });
+    this.steer(act, me, world, { ring, foes, shooters, target, low, armed, loot, detour, smoke });
+    this.shoot(act, me, world, { foes, shooters, target, low, smoke });
     if (loot) this.grab(act, me, loot);
     this.useAbilities(act, me, world, { ring, foes, shooters, target, low, loot, detour });
 
@@ -259,6 +263,31 @@ export default {
     this.duel = { id: foe.id, x: foe.x, z: foe.z, seen: world.time, start: world.time, cover, surprised: false };
   },
 
+  // Forsvinder modstanderen for øjnene af den, uden at der er en væg imellem, er det røg
+  watchSmoke(me, world) {
+    const duel = this.duel;
+    if (!duel) {
+      this.smoke = null;
+      return false;
+    }
+    const foe = world.enemies.find((e) => e.id === duel.id);
+    if (foe) {
+      this.smoke = null;
+      this.lastSeen = { id: foe.id, x: foe.x, z: foe.z, angle: angleTo(lead(foe)), time: world.time };
+      return false;
+    }
+    // Den har lige dræbt en, så modstanderen er død og ikke i røg
+    if (me.kills > this.kills) this.lastSeen = null;
+    const last = this.lastSeen;
+    if (!this.smoke && last?.id === duel.id && world.time - last.time < 0.2
+      && angleGap(angleTo(last), me.angle) < 1.2 && !this.map.walls.some((wall) => crosses(me, last, wall))) {
+      this.smoke = { id: duel.id, angle: last.angle, until: world.time + SMOKE_TIME };
+    }
+    const active = this.smoke?.id === duel.id && world.time < this.smoke.until;
+    if (active) duel.seen = world.time;
+    return active;
+  },
+
   // ---------- Stormen ----------
 
   safeRing(world) {
@@ -270,17 +299,6 @@ export default {
 
   insideRing(p, ring, margin) {
     return distance(p, ring) <= ring.r - Math.min(margin, ring.r * 0.3);
-  },
-
-  // Spil zonen: er punktet tæt nok på kanten? Er ringen større end banen, gælder banens kant
-  nearEdge(p, ring) {
-    return Math.min(ring.r - distance(p, ring), this.map.size - Math.hypot(p.x, p.z)) <= ZONE_DEPTH;
-  },
-
-  // Den vej langs kanten, der fører mod punktet
-  sideToward(me, p, ring) {
-    const turn = Math.sin(Math.atan2(p.z - ring.z, p.x - ring.x) - Math.atan2(me.z - ring.z, me.x - ring.x));
-    return Math.abs(turn) < 0.1 ? this.side : Math.sign(turn);
   },
 
   // Går langs stormens kant og holder fast i et punkt, til den når det
@@ -319,7 +337,7 @@ export default {
   // ---------- Bevægelse ----------
 
   steer(act, me, world, s) {
-    const { ring, foes, shooters, target, low, armed, loot, detour } = s;
+    const { ring, foes, shooters, target, low, armed, loot, detour, smoke } = s;
 
     // 1. Aldrig i stormen
     if (!this.insideRing(me, ring, 3)) {
@@ -344,6 +362,12 @@ export default {
     }
     if (world.time < this.moveOnUntil) {
       act.move = this.patrol(me, ring);
+      return;
+    }
+
+    // Modstanderen er i røg: bliv i duellen, og skyd videre
+    if (smoke && !detour) {
+      this.circle(act, me, world);
       return;
     }
 
@@ -380,11 +404,6 @@ export default {
     // 6. Duel: først dækning, så kamp
     if (this.duel) {
       const duel = this.duel;
-      // Bliver den ramt i det åbne, søger den dækning igen
-      if (!duel.cover && world.hits.length) {
-        duel.cover = true;
-        duel.start = world.time;
-      }
       if (duel.cover) {
         const cover = this.findCover(me, duel, ring);
         if (cover && distance(me, cover) > 0.7 && world.time - duel.start < 4) {
@@ -394,23 +413,8 @@ export default {
         duel.cover = false;
         duel.seen = world.time;
       }
-      // Den kæmper langs kanten, så den ikke kan angribes fra alle sider
-      const visible = foes.some((e) => e.id === duel.id);
-      if (!visible && this.nearEdge(duel, ring)) {
-        act.move = goTo(duel);
-        return;
-      }
-      let side = this.side;
-      if (!visible) side = this.sideToward(me, duel, ring);
-      else if (world.time > this.turnAt || me.blocked) {
-        side = -side;
-        this.turnAt = world.time + random(0.6, 1.4);
-      }
-      if (side !== this.side) {
-        this.side = side;
-        this.stop = null;
-      }
-      act.move = this.patrol(me, ring);
+      if (foes.some((e) => e.id === duel.id)) this.circle(act, me, world);
+      else act.move = goTo(duel);
       return;
     }
 
@@ -429,6 +433,15 @@ export default {
     act.move = this.patrol(me, ring);
   },
 
+  // Rundt om modstanderen, og skifter side undervejs
+  circle(act, me, world) {
+    if (world.time > this.turnAt || me.blocked) {
+      this.side = -this.side;
+      this.turnAt = world.time + random(0.6, 1.4);
+    }
+    act.move = around(this.duel, this.side);
+  },
+
   // Nærmeste sted, hvor en væg står mellem bananen og fjenden
   findCover(me, threat, ring) {
     let best = null;
@@ -445,7 +458,7 @@ export default {
       const p = { x: wall.x + dx * (depth + 1.2), z: wall.z + dz * (depth + 1.2) };
       const far = distance(me, p);
       if (far >= bestDistance || Math.hypot(p.x, p.z) > this.map.size - 2) continue;
-      if (!this.insideRing(p, ring, 3) || !this.nearEdge(p, ring) || !crosses(threat, p, wall) || !this.open(p)) continue;
+      if (!this.insideRing(p, ring, 3) || !crosses(threat, p, wall) || !this.open(p)) continue;
       best = p;
       bestDistance = far;
     }
@@ -496,7 +509,7 @@ export default {
 
   // ---------- Skud og våben ----------
 
-  shoot(act, me, world, { foes, shooters, target, low }) {
+  shoot(act, me, world, { foes, shooters, target, low, smoke }) {
     if (act.heal) return;
     const fighting = foes.length > 0 || this.duel;
     const reach = (w) => !target || (WEAPONS[w.id]?.range ?? 0) >= target.distance;
@@ -510,7 +523,10 @@ export default {
     }
 
     if (!target) {
-      if (this.lookAt && world.time < this.lookAt.until) act.aim = this.lookAt.angle;
+      if (smoke) {
+        act.aim = this.smoke.angle;
+        if (me.canFire && !act.weapon && Math.abs(turnTo(this.smoke.angle)) < 0.1) act.fire = true;
+      } else if (this.lookAt && world.time < this.lookAt.until) act.aim = this.lookAt.angle;
       else if (this.duel) act.aim = { x: this.duel.x, z: this.duel.z };
       else if (act.move) act.aim = Math.atan2(act.move.z, act.move.x) + Math.sin(world.time * 2) * 0.8;
       return;
@@ -536,16 +552,20 @@ export default {
     const sniper = me.weapons.find((w) => w.id === 'sniper');
     const wantsAmmo = calm && !!sniper && sniper.ammo <= (this.full.sniper ?? 0) * LOW_AMMO;
     const mine = Math.max(...me.weapons.filter(usable).map((w) => rank(w.id)), 0);
-    // Sniper og rifle før de andre våben, og ellers det nærmeste
+    // Sniper og rifle før de andre våben, og ellers det nærmeste.
+    // I starten, hvor den kun har pistolen, tager den kun riflen, hvis den ikke har set en sniper
     const better = (a, b) => {
       const top = TOP.includes(a.what);
+      if (!armed && top && TOP.includes(b.what) && a.what !== b.what) return a.what === 'sniper';
       return top === TOP.includes(b.what) ? distance(me, a) < distance(me, b) : top;
     };
     let weapon = null;
     let medkit = null;
     let ammo = null;
     for (const item of Object.values(this.items)) {
-      if ((this.skip[item.id] ?? 0) > this.time || !this.insideRing(item, ring, 1) || !this.nearEdge(item, ring)) continue;
+      if ((this.skip[item.id] ?? 0) > this.time || !this.insideRing(item, ring, 1)) continue;
+      // Det, der ligger klos op ad et raketstyr, lader den ligge, så den ikke får raketstyret med
+      if (this.rocketNear(item, 1.8)) continue;
       const d = distance(me, item);
       if (duelling) {
         // Når den først er på vej, slipper den ikke tingen igen, før den er samlet op
@@ -573,6 +593,11 @@ export default {
       return null;
     }
     return pick;
+  },
+
+  // Ligger der et raketstyr så tæt på punktet?
+  rocketNear(p, range) {
+    return Object.values(this.items).some((item) => item.what === 'rocket' && distance(p, item) < range);
   },
 
   // Går helt hen til tingen
@@ -603,7 +628,7 @@ export default {
 
     // Ligger der andet tættere på, går den nærmere først, så den ikke bytter noget væk ved en fejl
     const other = Object.values(this.items).some((item) => item.id !== loot.id && distance(me, item) < Math.min(d, 1.8));
-    if (d < 1.8 && (!other || d < 0.3)) {
+    if (d < 1.8 && (!other || d < 0.3) && !this.rocketNear(me, 1.8)) {
       act.take = true;
       if (empty) this.left = { what: empty, time: this.time };
     }
@@ -631,7 +656,7 @@ export default {
 
     if (loot) {
       const d = distance(me, loot);
-      if (me.ready.magnet && d > 1.8 && d <= 12) {
+      if (me.ready.magnet && d > 1.8 && d <= 12 && !this.rocketNear(me, 12)) {
         act.use = 'magnet';
         return;
       }
@@ -643,7 +668,7 @@ export default {
     // Overraskelsesangreb på en fjende, der kigger væk
     const duel = this.duel;
     if (jump && !detour && duel && target && duel.id === target.id && !duel.surprised && !low && !shooters.length
-      && this.unaware(me, target) && target.distance > length + 2 && this.nearEdge(target, ring) && go(toward(target))) {
+      && this.unaware(me, target) && target.distance > length + 2 && go(toward(target))) {
       duel.surprised = true;
     }
   },
