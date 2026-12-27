@@ -16,7 +16,7 @@ export default {
     kit.box({ size: [0.9, 1.6, 0.7], at: [0, 0.8, 0] });
   },
 
-  // Hvor vil den lande? Giv { x, z } tilbage. Du kan også selv klikke på øen, før kampen går i gang.
+  // Hvor vil den lande? Den får den ledige plads i udkanten, der er tættest på. Du kan også selv klikke på en plads før kampen.
   drop(map) {
     return { x: 0, z: 0 };
   },

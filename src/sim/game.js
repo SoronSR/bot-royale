@@ -2,15 +2,15 @@
 import { RULES, WEAPONS, MOVES, ABILITIES, ZONE, LOOT } from '../rules.js';
 import { random } from './random.js';
 import { makeMap } from './map.js';
-import { World, hitRound } from './world.js';
+import { World, hitRound, spawnsOf } from './world.js';
 import { readOrder } from './order.js';
 import { selfView, worldView, mapView, gap } from './view.js';
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z),
   OPS = ABILITIES;
 
 export class Game {
-  // entries: [{ spec, brain, spot }]. brain har start(), drop() og think()
-  constructor(entries, seed, map = 'arena') {
+  // entries: [{ spec, brain, slot }]. slot er den plads, ejeren har valgt. brain har start(), drop() og think()
+  constructor(entries, seed, map = 'arena', slots = null) {
     this.seed = seed >>> 0;
     this.born = performance.now();
     this.rnd = random(this.seed ^ 0x5eed);
@@ -67,30 +67,34 @@ export class Game {
       radar: [],
     }));
     this.alive = this.bots.length;
-    const R = this.map.R;
     this.zone = { x: 0, z: 0, r: this.map.far + 4, ox: 0, oz: 0, or: this.map.far + 4, nx: 0, nz: 0, nr: 0, stage: 0, closing: false, at: 0 };
     this.nextZone();
     this.scatter();
     const mv = mapView(this.map);
-    for (const [i, b] of this.bots.entries()) {
+    for (const b of this.bots)
       b.brain.host = {
         path: (x, z) => this.route(b, x, z),
         see: (x, z) => this.world.sees(b.x, b.z, x, z),
       };
-      const want = entries[i].spot || b.brain.drop(mv) || {},
-        ok = Number.isFinite(want.x) && Number.isFinite(want.z),
-        a = this.rnd() * 7,
-        l = Math.sqrt(this.rnd()) * (R - 6);
-      [b.x, b.z] = this.world.freePoint(...(ok ? this.world.within(want.x, want.z, R - 3) : [Math.cos(a) * l, Math.sin(a) * l]));
+    // først dem, hvis ejer har valgt en plads. Resten får i tilfældig rækkefølge den ledige plads, der er tættest på deres ønske
+    slots ||= spawnsOf(this.world, entries.length);
+    const free = new Set(slots.keys()),
+      land = (b, i) => {
+        free.delete(i);
+        b.x = slots[i].x;
+        b.z = slots[i].z;
+      },
+      rest = [];
+    for (const [i, b] of this.bots.entries()) {
+      const at = entries[i].slot;
+      if (Number.isInteger(at) && free.has(at)) land(b, at);
+      else rest.push([this.rnd(), b]);
     }
-    // to bots kan ikke lande oven i hinanden
-    for (let n = 0; n < 40; n++)
-      for (const a of this.bots)
-        for (const b of this.bots)
-          if (a.id < b.id && dist(a, b) < 5) {
-            const t = this.rnd() * 7;
-            [b.x, b.z] = this.world.freePoint(b.x + Math.cos(t) * 5, b.z + Math.sin(t) * 5);
-          }
+    for (const [, b] of rest.sort((a, c) => a[0] - c[0])) {
+      const want = b.brain.drop(mv),
+        L = [...free];
+      land(b, Number.isFinite(want?.x) && Number.isFinite(want?.z) ? L.sort((a, c) => dist(slots[a], want) - dist(slots[c], want))[0] : this.rnd.pick(L));
+    }
     for (const b of this.bots) b.brain.start(selfView(this, b), mv);
   }
   say(k, o) {

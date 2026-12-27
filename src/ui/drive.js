@@ -59,7 +59,7 @@ export class Drive {
     const h = `<div>${m.guns.map(([id, a, r], i) => `<span class="${i === m.cur ? 'on' : ''}"><kbd>${i + 1}</kbd>${WEAPONS[id].name} <b>${a}${r < 0 ? '' : ` / ${r}`}</b></span>`).join('')}
       <span class="${m.medkits ? '' : 'off'}"><kbd>Q</kbd>Førstehjælp <b>${m.medkits}</b></span></div>
       <div>${m.cool.map(([a, s], i) => `<span class="${s ? 'off' : ''}"><kbd>${LETTER(USE[i])}</kbd>${ABILITIES[a].name}${s ? ` <b>${Math.ceil(s)}</b>` : ''}</span>`).join('')}</div>
-      <p><kbd>WASD</kbd> gå <kbd>Mus</kbd> sigt og skyd <kbd>F</kbd> saml op <kbd>R</kbd> lad <kbd>Mellemrum</kbd> hop <kbd>Højre musetast</kbd> eller <kbd>piletaster</kbd> drej kameraet <kbd>E</kbd> giv den tilbage</p>`;
+      <p><kbd>WASD</kbd> gå <kbd>Mus</kbd> sigt og skyd <kbd>F</kbd> saml op <kbd>R</kbd> lad <kbd>Mellemrum</kbd> hop <kbd>Højre musetast</kbd> eller <kbd>piletaster</kbd> drej kameraet <kbd>Tab</kbd> scoreboard <kbd>E</kbd> giv den tilbage</p>`;
     if (h !== this.html) this.n.innerHTML = this.html = h;
   }
   // 20 gange i sekundet, mens man styrer

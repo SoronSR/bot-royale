@@ -13,7 +13,6 @@ import { el, esc, keep, draw } from './ui/dom.js';
 import { icon } from './ui/icons.js';
 import { MOVES, ABILITIES, WEAPONS, RULES, LIMITS } from './rules.js';
 import { MAPS } from './sim/map.js';
-import { World } from './sim/world.js';
 const $ = (s, p = document) => p.querySelector(s),
   ui = $('#ui'),
   tags = $('#tags'),
@@ -32,7 +31,9 @@ let me = 0,
   dropEnd = 0,
   match = null, // runden, der vises: { round, goal }
   watched = null, // den, man fulgte i sidste runde
-  ends = 0;
+  ends = 0,
+  tab = false, // Tab holdt nede
+  pinned = false; // scoreboardet er slået til, eller runden er slut
 
 // ---------------------------------------------------------------- skærme
 const home = el(
@@ -47,6 +48,7 @@ const home = el(
   right = el('<section class="folk panel"></section>', ui),
   drop = el('<div class="dropbar" hidden></div>', ui),
   live = el('<div class="live"><div class="top"></div><ol class="list"></ol><ul class="feed"></ul><div class="log"></div><div class="cam"></div></div>', ui),
+  board = el('<section class="score" aria-label="Scoreboard" hidden></section>', ui),
   toast = el('<div class="toast" role="status"></div>', ui),
   veil = el('<div class="veil">Slip filen for at vælge den som din bot</div>', ui);
 const say = (t, bad) => {
@@ -60,7 +62,9 @@ const go = (s) => {
   screen = s;
   document.body.dataset.screen = s;
   const narrow = innerWidth < 900;
-  stage.pin.visible = false;
+  stage.setSpots([]);
+  pinned = tab = false;
+  board.hidden = true;
   stage.lock = false;
   stage.shift = 0;
   if (s === 'home') {
@@ -182,14 +186,29 @@ const step = (d) => {
   const L = show.bots.filter((b) => b.alive);
   if (L.length) follow(L[(L.indexOf(watch) + d + L.length + (watch || d > 0 ? 0 : 1)) % L.length]);
 };
+// scoreboardet: hold Tab nede. Det kommer også frem, når runden er slut
+const drawScore = () => {
+  board.hidden = !(tab || pinned);
+  if (board.hidden) return;
+  const many = match.goal > 1,
+    L = [...show.bots].sort((a, b) => (a.alive ? 0 : a.place || 99) - (b.alive ? 0 : b.place || 99) || b.kills - a.kills || b.dealt - a.dealt);
+  draw(
+    board,
+    `<h2>Scoreboard</h2><table><thead><tr><th>Bot</th><th>Drab</th><th>Skade</th>${many ? '<th>Runder</th>' : ''}<th>Point</th><th>Plads</th></tr></thead><tbody>${L.map(
+      (b) =>
+        `<tr class="${b.alive ? '' : 'out'}${b.owner === me ? ' own' : ''}"><td><i style="background:${b.spec.color}"></i><b>${esc(b.spec.name)}</b><small>${esc(b.who)}</small></td><td>${b.kills}</td><td>${b.dealt}</td>${many ? `<td>${b.won}</td>` : ''}<td>${lob?.seats.find((s) => s.key === b.key)?.points ?? 0}</td><td>${b.alive ? (up() === 1 ? 1 : 'I live') : b.place}</td></tr>`,
+    ).join('')}</tbody></table>`,
+  );
+};
+const up = () => show.bots.filter((b) => b.alive).length;
 const P = new THREE.Vector3();
 const drawLive = () => {
-  const z = show.zone,
-    up = show.bots.filter((b) => b.alive).length;
+  const z = show.zone;
+  drawScore();
   if (z) {
     const s = Math.ceil(z[7]),
       fall = (show.time || 0) < RULES.fallTime,
-      h = `${match.goal > 1 ? `<small>Runde ${match.round}, først til ${match.goal}</small>` : ''}<b>${up}</b> tilbage<span class="${z[6] ? 'hot' : ''}">${fall ? 'Botterne lander' : z[6] ? 'Stormen lukker sig sammen' : `Stormen rykker om ${s}`}</span>`;
+      h = `${match.goal > 1 ? `<small>Runde ${match.round}, først til ${match.goal}</small>` : ''}<b>${up()}</b> tilbage<span class="${z[6] ? 'hot' : ''}">${fall ? 'Botterne lander' : z[6] ? 'Stormen lukker sig sammen' : `Stormen rykker om ${s}`}</span>`;
     if (h !== drawLive.h) $('.top', live).innerHTML = drawLive.h = h;
   }
   const order = [...show.bots].sort((a, b) => (a.alive ? 0 : a.place || 99) - (b.alive ? 0 : b.place || 99) || b.kills - a.kills);
@@ -217,9 +236,12 @@ const drawLive = () => {
     }
   }
   const mine = show.bots.find((b) => b.owner === me),
-    c = drive.on ? '' : `${watch ? `Følger ${esc(watch.spec.name)}. <button data-a="map">Vis hele banen</button>` : mine?.alive ? '<button data-a="own">Følg min bot</button>' : ''}${show.bots.length && !mine?.alive ? '<span>Du ser med. <kbd>←</kbd> <kbd>→</kbd> skifter bot</span>' : ''}${lob?.manual && mine?.alive ? '<span>Tryk <kbd>E</kbd> for at styre den selv</span>' : ''}${boss() ? '<button data-a="stop">Afbryd kampen</button>' : ''}`;
+    c = drive.on ? '' : `${watch ? `Følger ${esc(watch.spec.name)}. <button data-a="map">Vis hele banen</button>` : mine?.alive ? '<button data-a="own">Følg min bot</button>' : ''}${show.bots.length && !mine?.alive ? '<span>Du ser med. <kbd>←</kbd> <kbd>→</kbd> skifter bot</span>' : ''}${lob?.manual && mine?.alive ? '<span>Tryk <kbd>E</kbd> for at styre den selv</span>' : ''}<button data-a="score">Scoreboard <kbd>Tab</kbd></button>${boss() ? '<button data-a="stop">Afbryd kampen</button>' : ''}`;
   if (c !== drawLive.c) $('.cam', live).innerHTML = drawLive.c = c;
 };
+// drabet på én linje: hvem, med hvad, hvem
+const nameOf = (q) => `<b style="--c:${q.spec.color}">${esc(q.spec.name)}</b>`,
+  line = (e) => `${show.bots[e.by] ? nameOf(show.bots[e.by]) : ''}${icon(e.w)}${nameOf(show.bots[e.b])}`;
 const show = new Show(stage, {
     say: (b, s) => {
       const i = show.bots.indexOf(b);
@@ -231,10 +253,9 @@ const show = new Show(stage, {
     },
     die: (e) => {
       const b = show.bots[e.b],
-        k = show.bots[e.by],
-        name = (q) => `<b style="--c:${q.spec.color}">${esc(q.spec.name)}</b>`;
-      // drabet på én linje: hvem, med hvad, hvem. Rød ramme, når det er din egen bot eller den, du følger
-      const n = el(`<li class="${k && (k.owner === me || k === watch) ? 'yours' : ''}">${k ? name(k) : ''}${icon(e.w)}${name(b)}</li>`, $('.feed', live));
+        k = show.bots[e.by];
+      // rød ramme, når det er din egen bot eller den, du følger
+      const n = el(`<li class="${k && (k.owner === me || k === watch) ? 'yours' : ''}">${line(e)}</li>`, $('.feed', live));
       setTimeout(() => n.remove(), 7000);
       if (watch === b) setTimeout(() => watch === b && follow(k?.alive ? k : null), 1600);
     },
@@ -296,6 +317,8 @@ const net = new Net({
     drive.take({ on: false });
     ends++;
     $('.winner', live)?.remove();
+    $('.replay', live)?.remove();
+    pinned = false;
     match = m;
     stage.setMap(m.map);
     go('live');
@@ -352,9 +375,10 @@ const end = ({ L, round, goal, won, last, champ }) => {
     c = show.bots[champ],
     many = goal > 1 || round > 1;
   if (last) result = !c ? 'Sidste kamp endte uafgjort.' : many ? `${c.spec.name} vandt sidste kamp med ${won[champ]} ${won[champ] === 1 ? 'vunden runde' : 'vundne runder'}.` : `${c.spec.name} vandt sidste kamp med ${L[0].kills} drab.`;
-  setTimeout(() => {
+  const finish = () => {
+    $('.replay', live)?.remove();
     if (!here()) return;
-    drive.take({ on: false });
+    pinned = true;
     const star = last ? c : b;
     if (star) {
       const w = watched;
@@ -375,12 +399,28 @@ const end = ({ L, round, goal, won, last, champ }) => {
         showModel();
         drawLeft();
         drawRight();
-      }, 5200);
+      }, 6000);
+  };
+  // først det sidste drab en gang til, og så vinderen
+  setTimeout(() => {
+    if (!here()) return;
+    drive.take({ on: false });
+    const r = show.replay(finish);
+    if (!r) return finish();
+    watch = show.bots[r.kill.by] || show.bots[r.kill.b];
+    stage.look({ dist: 11, pitch: 0.45, ...(r.yaw === undefined ? {} : { yaw: r.yaw }) });
+    el(`<div class="replay"><b>Sidste drab</b><span>${line(r.kill)}</span></div>`, live);
   }, 700);
 };
 const drawDrop = () => {
   const s = mySeat();
-  drop.innerHTML = `<b class="sec"></b><p>${s ? (s.chosen ? 'Landingsstedet er valgt. Klik igen for at flytte det.' : `Klik dér, hvor ${esc(s.spec.name)} skal lande.`) : 'Botterne gør sig klar til at lande.'}</p>${s ? '<small>Klikker du ikke, vælger botten selv.</small>' : ''}`;
+  drop.innerHTML = `<b class="sec"></b><p>${s ? (s.slot !== null ? 'Pladsen er valgt. Klik på en anden for at skifte.' : `Klik på den plads, hvor ${esc(s.spec.name)} skal lande.`) : 'Botterne gør sig klar til at lande.'}</p>${s ? '<small>De hvide er ledige. Klikker du ikke, får botten en af dem, der er tilbage.</small>' : ''}`;
+  stage.setSpots(
+    lob.slots.map(([x, z], i) => {
+      const q = lob.seats.find((s) => s.slot === i);
+      return { x, z, color: q?.spec.color, mine: !!q && q.owner === me };
+    }),
+  );
 };
 
 // ---------------------------------------------------------------- klik og filer
@@ -411,6 +451,7 @@ ui.addEventListener('click', (e) => {
   if (a === 'file') input.click();
   else if (a === 'start') net.send({ k: 'start' });
   else if (a === 'stop') net.send({ k: 'lobby' });
+  else if (a === 'score') pinned = !pinned;
   else if (a === 'map') follow(null);
   else if (a === 'own') follow(show.bots.find((q) => q.owner === me));
   else if (a === 'leave') {
@@ -428,6 +469,13 @@ ui.addEventListener('change', (e) => {
   else if (t.matches('.map')) net.send({ k: 'map', id: t.value });
   else if (t.matches('.goal')) net.send({ k: 'goal', n: +t.value });
 });
+addEventListener('keydown', (e) => {
+  if (e.code !== 'Tab' || screen !== 'live') return;
+  e.preventDefault();
+  tab = true;
+});
+addEventListener('keyup', (e) => e.code === 'Tab' && (tab = false));
+addEventListener('blur', () => (tab = false));
 // J starter kampen, og pilene skifter mellem botterne, når man ser med
 addEventListener('keydown', (e) => {
   if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('input:not([type=checkbox]),textarea')) return;
@@ -456,10 +504,9 @@ addEventListener('drop', (e) => {
 });
 stage.onclick = (e) => {
   const p = stage.ground(e);
-  if (screen === 'drop' && mySeat() && new World(stage.map).out(p.x, p.z) < stage.map.R - 1) {
-    net.send({ k: 'spot', ...p });
-    stage.pin.position.set(p.x, 0.06, p.z);
-    stage.pin.visible = true;
+  if (screen === 'drop' && mySeat()) {
+    const L = lob.slots.map(([x, z], i) => [Math.hypot(x - p.x, z - p.z), i]).sort((a, b) => a[0] - b[0])[0];
+    if (L && L[0] < 6) net.send({ k: 'spot', i: L[1] });
   } else if (screen === 'live' && !drive.on) {
     const b = show.bots.filter((b) => b.alive).sort((a, c) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(c.x - p.x, c.z - p.z))[0];
     if (b && Math.hypot(b.x - p.x, b.z - p.z) < 3.5) follow(b);

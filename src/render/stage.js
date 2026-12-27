@@ -163,14 +163,27 @@ export class Stage {
     s.add(this.stormWall);
     this.stormWall.renderOrder = 5;
     this.setZone(null);
-    // markøren til landingsstedet
-    this.pin = new THREE.Group();
-    const y = new THREE.MeshBasicMaterial({ color: '#e5383b' });
-    this.pin.add(new THREE.Mesh(new THREE.RingGeometry(1.5, 1.9, 48).rotateX(-Math.PI / 2), y), new THREE.Mesh(new THREE.CircleGeometry(0.5, 32).rotateX(-Math.PI / 2), y));
-    this.pin.position.y = 0.06;
-    this.pin.visible = false;
-    s.add(this.pin);
+    this.spots = new THREE.Group(); // landingspladserne
+    s.add(this.spots);
     return s;
+  }
+  // landingspladserne: hvid er ledig, farvet er taget, og din egen har en ekstra ring
+  setSpots(L) {
+    for (const m of this.spots.children) {
+      m.geometry.dispose();
+      m.material.dispose();
+    }
+    this.spots.clear();
+    for (const { x, z, color, mine } of L) {
+      const c = new THREE.MeshBasicMaterial({ color: color || '#ffffff', polygonOffset: true, polygonOffsetFactor: -4 }),
+        add = (g, m) => {
+          const q = new THREE.Mesh(g.rotateX(-Math.PI / 2), m);
+          q.position.set(x, 0.08, z);
+          this.spots.add(q);
+        };
+      add(color ? new THREE.CircleGeometry(2, 40) : new THREE.RingGeometry(1.4, 2, 40), c);
+      if (mine) add(new THREE.RingGeometry(2.5, 3.1, 48), new THREE.MeshBasicMaterial({ color: '#e5383b' }));
+    }
   }
   // drejeskiven, hvor man ser sin bot før kampen
   makeShop() {

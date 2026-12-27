@@ -3,13 +3,14 @@
 import { Brain } from '../brain/sandbox.js';
 import { Game } from '../sim/game.js';
 import { MAPS } from '../sim/map.js';
-import { World } from '../sim/world.js';
+import { World, spawnsOf } from '../sim/world.js';
+import { banned } from '../ban.js';
 import { RULES, WEAPONS, LIMITS } from '../rules.js';
 const GUNS = Object.keys(WEAPONS),
   r2 = (v) => Math.round(v * 100) / 100,
   WORLDS = Object.fromEntries(Object.entries(MAPS).map(([id, m]) => [id, new World(m)])),
   GOALS = 10, // så mange runder kan en kamp højst gå til
-  PAUSE = 5, // sekunder mellem to runder
+  PAUSE = 13, // sekunder mellem to runder, så der er tid til at se det sidste drab igen
   DRAWS = 3; // så mange uafgjorte runder i træk stopper kampen
 let post = () => {},
   disk = null;
@@ -18,7 +19,7 @@ const send = (to, o) => post({ to, s: JSON.stringify(o) });
 export const room = {
   name: '',
   people: new Map(),
-  seats: new Map(), // nøgle → { key, owner, who, code eller file, spec, spot, points, wins, games }
+  seats: new Map(), // nøgle → { key, owner, who, code eller file, spec, slot, points, wins, games }
   host: 0,
   phase: 'lobby', // lobby → drop → load → live → (pause → load → live) → over
   until: 0,
@@ -30,6 +31,7 @@ export const room = {
   line: [], // botterne i den kamp, der kører
   events: [],
   extra: 1,
+  slots: [], // landingspladserne i denne kamp
   manual: false, // må man styre sin egen bot med E? Værten vælger det før kampen
 
   // ---------------------------------------------------------------- fortæl
@@ -43,7 +45,8 @@ export const room = {
       map: this.map,
       goal: this.goal,
       people: [...this.people.values()].map((c) => ({ id: c.id, name: c.name })),
-      seats: [...this.seats.values()].map(({ key, owner, who, spec, points, wins, games, spot }) => ({ key, owner, who, spec, points, wins, games, chosen: !!spot })),
+      seats: [...this.seats.values()].map(({ key, owner, who, spec, points, wins, games, slot }) => ({ key, owner, who, spec, points, wins, games, slot: slot ?? null })),
+      slots: this.phase === 'drop' ? this.slots.map((p) => [r2(p.x), r2(p.z)]) : [],
     });
     if (!to)
       post({ info: { hostName: this.people.get(this.host)?.name || '', bots: this.seats.size, phase: this.phase, map: this.map } });
@@ -75,7 +78,7 @@ export const room = {
       t: r2(g.time),
       bots: this.line.map(({ key, owner, who, spec }) => ({ key, owner, who, spec })),
       loot: g.loot.map((l) => [l.id, l.what, r2(l.x), r2(l.z)]),
-      stats: g.bots.map((b) => [b.kills, b.place]),
+      stats: g.bots.map((b) => [b.kills, b.place, Math.round(b.dealt)]),
     });
   },
   tell() {
@@ -160,6 +163,8 @@ export const room = {
       const b = await Brain.load(code),
         { spec, notes } = b;
       b.close();
+      const why = banned(spec.name, code);
+      if (why) throw new Error(`Botten er forbudt: ${why}. Find på en ny`);
       if (!this.people.has(c.id)) return;
       if (this.phase === 'drop' || this.phase === 'live') throw new Error('Kampen gik i gang imens. Prøv igen bagefter');
       this.seats.set(key, { points: 0, wins: 0, games: 0, ...old, key, owner, who: owner ? c.name : '', file, code: file ? null : code, spec });
@@ -178,8 +183,9 @@ export const room = {
     this.until = performance.now() + RULES.dropTime * 1000;
     this.line = [];
     this.round = this.draws = 0;
+    this.slots = spawnsOf(WORLDS[this.map], this.seats.size);
     for (const s of this.seats.values()) {
-      s.spot = s.run = null;
+      s.slot = s.run = null;
       s.rounds = 0;
     }
     this.lobby();
@@ -195,7 +201,7 @@ export const room = {
         s.run ??= s.file ? disk.readBot(s.file) : s.code;
         const brain = await Brain.load(s.run, seed + line.length * 977);
         s.spec = brain.spec;
-        E.push({ spec: brain.spec, brain, spot: s.spot });
+        E.push({ spec: brain.spec, brain, slot: s.slot });
         line.push(s);
       } catch (e) {
         this.note(`${s.spec.name} er ikke med: ${e.message}`);
@@ -210,7 +216,7 @@ export const room = {
     this.line = line;
     this.round++;
     this.events = [];
-    this.g = new Game(E, seed, this.map);
+    this.g = new Game(E, seed, this.map, this.slots);
     this.g.events = [];
     this.phase = 'live';
     this.lobby();
@@ -321,9 +327,10 @@ export function hear({ k, id, name, m }) {
     }
     case 'spot': {
       const s = room.seats.get(`p${id}`);
-      if (room.phase !== 'drop' || !s || !Number.isFinite(m.x) || !Number.isFinite(m.z) || WORLDS[room.map].out(m.x, m.z) > MAPS[room.map].R) return;
-      s.spot = { x: m.x, z: m.z };
-      if ([...room.seats.values()].every((q) => q.spot || !q.owner)) room.until = Math.min(room.until, performance.now() + 1500);
+      if (room.phase !== 'drop' || !s || !Number.isInteger(m.i) || !room.slots[m.i]) return;
+      if ([...room.seats.values()].some((q) => q !== s && q.slot === m.i)) return room.no(c, 'Den plads er taget');
+      s.slot = m.i;
+      if ([...room.seats.values()].every((q) => q.slot !== null || !q.owner)) room.until = Math.min(room.until, performance.now() + 1500);
       return room.lobby();
     }
     case 'manual':

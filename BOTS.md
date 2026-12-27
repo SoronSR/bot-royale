@@ -1,7 +1,7 @@
 # Sådan laver du en bot
 
 1. Kopiér `bots/_skabelon/bot.js` til `bots/<dit-github-navn>/<botnavn>.js`.
-2. Skriv din bot. Du kan bede Codex eller Claude Code om hjælp. De læser reglerne selv.
+2. Find selv på din bot. En AI må skrive den kode, du har beskrevet, men den må ikke finde på noget eller foreslå noget. De gamle bots er forbudt.
 3. Kør scanningen, som siger, om den følger reglerne:
 
 ```bash
@@ -20,7 +20,7 @@ Botten er én fil uden `import`. Den må fylde 64 KB.
 | `move` | Bevægelse, se herunder |
 | `abilities` | Liste med evner for højst 10 point |
 | `design(kit)` | Bygger kroppen |
-| `drop(map)` | Giver `{ x, z }`, hvor den vil lande |
+| `drop(map)` | Giver `{ x, z }`. Den lander på den ledige plads, der er tættest på. Pladserne ligger i udkanten med præcis lige langt imellem |
 | `start(me, map)` | Kaldes én gang, når en runde starter |
 | `think(me, world)` | Kaldes 16 gange i sekundet og giver det tilbage, botten vil gøre |
 

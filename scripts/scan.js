@@ -9,12 +9,14 @@ import { readOrder } from '../src/sim/order.js';
 import { selfView, worldView } from '../src/sim/view.js';
 import { MAPS } from '../src/sim/map.js';
 import { RULES, ABILITIES, LIMITS } from '../src/rules.js';
+import { banned } from '../src/ban.js';
 import { allowed } from './guard.js';
 const WALK = 45; // så mange sekunder går den alene på hver bane
 
 // reglen, og det, man får at vide, når man bryder den
 export const LAW = {
   mappe: ['Du må kun røre din egen bot', 'Din mappe er den med dit navn på. Resten er ikke dit, uanset hvor hårdt du kigger på det.'],
+  forbudt: ['Alle de gamle bots er forbudt, og man må ikke lave eller kopiere den samme bot', 'Genbrug er godt for miljøet, ikke for din bot. Find selv på en ny.'],
   sandkasse: ['Ingen snyd: hold dig i sandkassen', 'Sandkassen har vægge, og du løb lige ind i en af dem. Skal vi hente en skovl til dig?'],
   skjult: ['Skjul ikke, hvad koden gør', 'Hemmelig kode? Meget diskret. Vi så det på under et sekund.'],
   hp: ['Alle har 100 HP', 'Ekstra liv? Er botten så ringe, at den skal starte med et forspring?'],
@@ -228,6 +230,8 @@ export async function scan(src) {
     }
     if (!spec) break;
   }
+  const old = banned(spec?.name ?? '', src);
+  if (old) add('forbudt', old);
   return { spec, bad };
 }
 

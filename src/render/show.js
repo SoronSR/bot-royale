@@ -14,13 +14,15 @@ export class Show {
   constructor(stage, on) {
     this.stage = stage;
     this.s = stage.arena;
-    this.on = on; // { say, die, hurt }
+    this.on = on; // { say, die }
     this.fx = new Effects(this.s);
     this.bots = [];
     this.loot = new Map();
     this.decoys = new Map();
     this.frames = [];
     this.queue = [];
+    this.past = []; // de sidste sekunder, så det sidste drab kan vises igen
+    this.re = null;
   }
   clear() {
     for (const b of this.bots) this.remove(b);
@@ -31,6 +33,8 @@ export class Show {
     this.decoys.clear();
     this.frames = [];
     this.queue = [];
+    this.past = [];
+    this.re = null;
     this.off = undefined;
     this.zone = null;
     this.fx.clear();
@@ -48,7 +52,7 @@ export class Show {
       const body = makeBody(q.spec);
       body.root.visible = false;
       this.s.add(body.root);
-      return { ...q, i, body, kills: m.stats[i][0], place: m.stats[i][1], alive: !m.stats[i][1], won: m.won[i], hp: RULES.hp, x: 0, y: 0, z: 0, a: 0, walk: 0, gun: null, pod: null };
+      return { ...q, i, body, kills: m.stats[i][0], place: m.stats[i][1], dealt: m.stats[i][2], alive: !m.stats[i][1], won: m.won[i], hp: RULES.hp, x: 0, y: 0, z: 0, a: 0, walk: 0, gun: null, pod: null };
     });
     for (const l of m.loot) this.addLoot(l);
   }
@@ -75,10 +79,54 @@ export class Show {
     this.frames.push(m);
     if (this.frames.length > 40) this.frames.shift();
     if (m.e) this.queue.push(...m.e);
+    this.past.push(m);
+    while (this.past[0].t < m.t - 6) this.past.shift();
+  }
+  // Viser det sidste drab igen og kalder done bagefter. Giver drabet og en god kameravinkel, eller null, hvis der ikke er noget at vise
+  replay(done) {
+    const all = this.past.flatMap((m) => m.e || []),
+      dead = all.filter((e) => e.k === 'die'),
+      kill = dead.findLast((e) => e.by >= 0) || dead.at(-1);
+    if (!kill) return null;
+    const from = Math.max(RULES.fallTime + 0.2, kill.t - 3.5, this.past[0].t),
+      F = this.past.filter((m) => m.t >= from - 0.1);
+    if (kill.t - from < 0.8 || F.length < 2) return null;
+    this.fx.clear();
+    for (const d of this.decoys.values()) d.free();
+    this.decoys.clear();
+    this.frames = F;
+    this.queue = all.filter((e) => e.t >= from);
+    this.time = from;
+    const back = dead.filter((e) => e.t >= from);
+    for (const e of back) this.bots[e.b].alive = true;
+    for (const e of this.queue) if (e.k === 'loot' && this.loot.has(e.l[0])) this.loot.get(e.l[0]).visible = false;
+    this.re = { kill, back, end: kill.t + 0.9, done };
+    // bag skytten med ansigtet mod den, der bliver ramt
+    const m = F.findLast((m) => m.t <= kill.t && m.b[kill.b]) || F[0],
+      v = m.b[kill.b],
+      k = m.b[kill.by];
+    return { kill, yaw: v && k ? Math.atan2(k[0] - v[0], k[2] - v[2]) : undefined };
+  }
+  stopReplay() {
+    const { back, done } = this.re;
+    this.re = null;
+    this.queue = [];
+    for (const e of back) {
+      const b = this.bots[e.b];
+      b.alive = false;
+      b.hp = 0;
+      b.body.root.visible = false;
+    }
+    for (const o of this.loot.values()) o.visible = true;
+    done();
   }
   happen(e) {
     const b = this.bots[e.b],
       fx = this.fx;
+    if (this.re) {
+      if (e.k === 'loot' && this.loot.has(e.l[0])) this.loot.get(e.l[0]).visible = true;
+      if (['loot', 'take', 'slide', 'say'].includes(e.k)) return;
+    }
     switch (e.k) {
       case 'loot':
         return this.addLoot(e.l);
@@ -108,7 +156,8 @@ export class Show {
           b.hurt = 1;
           fx.burst(b.x, b.y + 1.1, b.z, b.body.colors, Math.min(8, 2 + e.n / 8), 4, 0.11, 0.6);
         }
-        return this.on.hurt?.(e);
+        if (!this.re && e.by !== e.b && this.bots[e.by]) this.bots[e.by].dealt += e.n;
+        return;
       case 'boom':
         return fx.boom(e.x, e.z, e.r);
       case 'heal':
@@ -131,11 +180,11 @@ export class Show {
         b.alive = false;
         b.place = e.p;
         b.hp = 0;
-        if (this.bots[e.by]) this.bots[e.by].kills++;
+        if (!this.re && this.bots[e.by]) this.bots[e.by].kills++;
         fx.burst(b.x, 1, b.z, b.body.colors, 60, 8, 0.24, 1.8);
         fx.ring(b.x, b.z, 3, b.spec.color, 0.7);
         b.body.root.visible = false;
-        return this.on.die(e);
+        return this.re ? undefined : this.on.die(e);
     }
   }
   // en kapsel med faldskærm, mens de falder
@@ -163,7 +212,9 @@ export class Show {
   }
   update(now, dt) {
     if (this.frames.length) {
-      const t = (this.time = Math.max(this.time || 0, now - this.off - BEHIND)),
+      // det sidste drab bliver vist igen, og selve træfferen i slowmotion
+      if (this.re && this.time > this.re.kill.t - 0.6 && this.time < this.re.kill.t + 0.3) dt *= 0.3;
+      const t = (this.time = this.re ? this.time + dt : Math.max(this.time || 0, now - this.off - BEHIND)),
         F = this.frames;
       while (F.length > 2 && F[1].t <= t) F.shift();
       const a = F[0],
@@ -258,5 +309,6 @@ export class Show {
       g.userData.m.rotation.y += dt * 1.2;
     }
     this.fx.update(this.time || 0, dt);
+    if (this.re && this.time >= this.re.end) this.stopReplay();
   }
 }
