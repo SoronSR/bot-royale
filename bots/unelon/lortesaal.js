@@ -4,15 +4,62 @@ const wish = (id) => WISH[id] || 0;
 const EDGE = 4; // så tæt på cirklens kant kører den indad
 
 export default {
-  name: 'Lortesål',
-  about: '',
+  name: 'Straffefar',
+  about: 'En gammel mand, der lugter',
   color: '#9fb4bd',
 
   move: 'wheels',
   abilities: ['radar', 'dash', 'smoke', 'magnet'],
 
+  // En gammel mand med krum ryg. De grønne streger er lugten
   design(kit) {
-    kit.box({ size: [0.9, 1.6, 0.7], at: [0, 0.8, 0] });
+    const skin = '#d9a98c';
+    const fold = '#a87860';
+    const hair = '#d8d8d2';
+    const shirt = '#7a6a4c';
+    const pants = '#4b4a45';
+    const stink = '#8fae2b';
+
+    for (const side of [-1, 1]) {
+      // Sko, bukser og arme
+      kit.box({ size: [0.2, 0.12, 0.36], at: [side * 0.16, 0.06, 0.05], round: 0.05, color: '#3a2c22' });
+      kit.cylinder({ r: 0.13, top: 0.15, h: 0.66, at: [side * 0.16, 0.42, 0], color: pants });
+      kit.capsule({ r: 0.09, h: 0.4, at: [side * 0.42, 1.12, 0.1], turn: [-20, 0, side * 18], color: shirt });
+      kit.capsule({ r: 0.07, h: 0.26, at: [side * 0.47, 0.88, 0.3], turn: [-65, 0, 0], color: skin });
+      kit.ball({ r: 0.09, at: [side * 0.47, 0.95, 0.5], color: skin });
+
+      // Hår i siden, ører, øjne, poser under øjnene og buskede bryn
+      kit.ball({ r: 0.13, at: [side * 0.21, 1.6, 0.13], stretch: [0.7, 1, 1.2], color: hair });
+      kit.ball({ r: 0.08, at: [side * 0.27, 1.57, 0.24], stretch: [0.5, 1.2, 0.8], color: skin });
+      kit.ball({ r: 0.05, at: [side * 0.1, 1.63, 0.47], color: '#ffffff' });
+      kit.ball({ r: 0.024, at: [side * 0.1, 1.625, 0.515], color: '#22201d' });
+      kit.ball({ r: 0.055, at: [side * 0.11, 1.57, 0.46], stretch: [1.1, 0.45, 0.7], color: fold });
+      kit.capsule({ r: 0.028, h: 0.1, at: [side * 0.11, 1.71, 0.47], turn: [0, 0, 90 - side * 14], color: hair });
+    }
+
+    // Krum krop og hoved
+    kit.cylinder({ r: 0.27, top: 0.25, h: 0.16, at: [0, 0.8, 0], color: pants });
+    kit.capsule({ r: 0.3, h: 0.38, at: [0, 1.08, 0.05], turn: [16, 0, 0], color: shirt });
+    kit.ball({ r: 0.24, at: [0, 1.32, -0.05], stretch: [1.2, 0.8, 0.9], color: shirt });
+    kit.cylinder({ r: 0.1, h: 0.2, at: [0, 1.4, 0.16], turn: [30, 0, 0], color: skin });
+    kit.ball({ r: 0.27, at: [0, 1.62, 0.24], stretch: [0.95, 1.05, 1], color: skin });
+
+    // Næse, overskæg, mund og rynker i panden
+    kit.ball({ r: 0.07, at: [0, 1.56, 0.53], stretch: [1, 1.1, 1.2], color: '#cf8d76' });
+    kit.capsule({ r: 0.04, h: 0.16, at: [0, 1.49, 0.5], turn: [0, 0, 90], color: hair });
+    kit.box({ size: [0.12, 0.025, 0.03], at: [0, 1.435, 0.465], color: '#5c2f2a' });
+    for (const y of [1.77, 1.81]) {
+      kit.tube({ points: [[-0.1, y, 0.45 - (y - 1.77)], [0, y + 0.012, 0.465 - (y - 1.77)], [0.1, y, 0.45 - (y - 1.77)]], r: 0.009, color: fold });
+    }
+
+    // Lugten
+    for (const [x, y, z, phase] of [[-0.82, 0.75, 0, 0], [0.82, 0.75, 0, 2], [-0.62, 1.3, -0.15, 4], [0.62, 1.3, -0.15, 1]]) {
+      kit.tube({
+        points: [[x, y, z], [x + 0.07, y + 0.15, z], [x - 0.07, y + 0.32, z], [x + 0.07, y + 0.49, z], [x, y + 0.64, z]],
+        r: 0.028, color: stink, bob: { by: 0.05, speed: 1, phase },
+      });
+    }
+    kit.gun(0.47, 0.98, 0.58);
   },
 
   drop(map) {
