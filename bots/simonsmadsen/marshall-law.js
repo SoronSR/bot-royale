@@ -8,13 +8,13 @@
 //
 // Sigte og skud koster ingen bevægelse. Den skyder derfor gerne, mens den henter våben eller undviger.
 const TUNE = {
-  healAt: 66, // brug førstehjælp under så meget HP, når der er ro
+  healAt: 80, // brug førstehjælp under så meget HP, når der er ro
   calm: 0.7, // sekunder uden fare, før der er ro
   flip: [0.25, 0.7], // så ofte skifter den side, når den kæmper
   brave: 1.3, // så meget langsommere må vi være om at vinde, før vi søger dækning
-  burst: 9, // så meget skade skal vi stå til at tage, før vi bruger spurt eller teleport
+  burst: 5, // så meget skade skal vi stå til at tage, før vi bruger spurt eller teleport
   detour: 16, // så langt går den efter et våben, mens en fjende kigger på
-  drop: 24, // afstand fra midten, hvor den lander
+  drop: 32, // afstand fra midten, hvor den lander
   still: 4.5, // så mange sekunder må den være samme sted, før den går videre
   third: 3, // hvor nødigt den blander sig, når flere kan se den
 };
