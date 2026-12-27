@@ -2,7 +2,7 @@
 // GAME er det, der er ændret i selve spillet, og NEWS er det, der er nyt om botterne.
 export const GAME = [
   {
-    v: '0.1.99',
+    v: '0.1.108',
     day: '27. december 2026',
     L: [
       'Alle lander et tilfældigt sted på banen i hver runde. Man vælger ikke længere plads, og kampen starter med det samme.',
@@ -35,6 +35,16 @@ export const GAME = [
 ];
 // joke er en sjov tekst om botten, og add er det, der er kommet til. Gør grin med botten, aldrig med den, der har lavet den.
 export const NEWS = [
+  {
+    v: '0.1.108',
+    day: '27. december 2026',
+    L: [
+      { name: 'Bobsvin', color: '#1f9d3a', joke: 'Opdateret igen. Ølhatten sidder stadig skævt, og det er med vilje.', add: 'Opdateret.' },
+      { name: 'Not So Slow', color: '#3fa34d', joke: 'Er holdt op med at gemme sig langs væggene. Huen skal jo ses.', add: 'Finder et våben, låser sig fast på én modstander og jager den.' },
+      { name: 'Hård Banan', color: '#ffd92e', joke: 'Løber nu selv ind i røgen. Bananer er ikke kendt for deres dømmekraft.', add: 'Jager svage modstandere gennem røg.' },
+      { name: 'Rustflækkeren', color: '#0000ff', joke: 'En tundåse, der er begyndt at gå. Udløbsdatoen kan ikke følge med.', add: 'Går nu, holder fast i sin duel og kender den nye sniperskade.' },
+    ],
+  },
   {
     v: '0.1.98',
     day: '27. december 2026',
