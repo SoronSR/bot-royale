@@ -185,12 +185,21 @@ export default {
 
     // Kun våben med skud i, der når fjenden. Er det i hånden tomt, skifter den altså i stedet for at lade
     const ready = me.weapons.filter((w) => w.ammo > 0 && WEAPONS[w.id].range >= enemy.distance);
-    const best = wish.map((id) => ready.find((w) => w.id === id)).find(Boolean);
-    const gun = best || ready.find((w) => w.id === me.weapon) || ready[0];
+    const gun = this.better(me, ready, wish);
 
     if (!gun) this.refill(me, out);
     else if (gun.id !== me.weapon) out.weapon = gun.id;
-    else out.fire = Math.abs(turnTo(angleTo(point))) < 0.1;
+    else {
+      // Med riflen skyder den først, når sigtet peger på selve fjenden. Jo længere væk, jo mere præcist skal det være
+      const slack = gun.id === 'rifle' ? Math.atan2(RULES.radius, distance(me, point)) : 0.1;
+      out.fire = Math.abs(turnTo(angleTo(point))) < slack;
+    }
+  },
+
+  // Det bedste af våbnene: først dem i wish, så et andet, den har samlet op, og kun pistolen, når der ikke er andet
+  better(me, guns, wish) {
+    const found = guns.filter((w) => w.id !== 'pistol');
+    return wish.map((id) => found.find((w) => w.id === id)).find(Boolean) || found.find((w) => w.id === me.weapon) || found[0] || guns[0];
   },
 
   // Lader et tomt våben, når der ikke er noget at skyde med eller på
@@ -198,7 +207,12 @@ export default {
     if (me.reloading) return;
     const empty = me.weapons.filter((w) => w.ammo === 0 && w.reserve !== 0);
     const gun = empty.find((w) => w.id === me.weapon) || empty[0];
-    if (!gun) return;
+    if (!gun) {
+      // Alt er ladt: tag det bedste i hånden med det samme
+      const best = this.better(me, me.weapons.filter((w) => w.ammo > 0), BEST);
+      if (best && best.id !== me.weapon) out.weapon = best.id;
+      return;
+    }
     if (gun.id === me.weapon) out.reload = true;
     else out.weapon = gun.id;
   },
