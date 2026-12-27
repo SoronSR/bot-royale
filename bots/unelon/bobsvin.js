@@ -1,22 +1,39 @@
-// Bobsvin: en øl i en grøn dåse, som skyder den fjende, den ser.
+// Bobsvin: en svamp med en ølhat på, som skyder den fjende, den ser.
 // Den samler våben, ammunition og førstehjælp op, holder sig i den sikre zone og drejer rundt for at finde fjender.
-// I kamp kører den uforudsigeligt sidelæns. Dash og Blink skiftes, så en af dem så vidt muligt altid er klar.
+// I kamp kravler den i uforudsigelig zigzag. Dash og Blink skiftes, så en af dem så vidt muligt altid er klar.
 const LOW = 50; // ved så mange HP bruger den førstehjælp
-const BEST = ['sniper', 'smg']; // de våben, den helst vil have
-const NEAR = 6; // tættere på end det tager den maskinpistolen
+const BEST = ['sniper', 'rifle']; // de våben, den helst vil have
+const NEAR = 6; // tættere på end det tager den riflen
 const FAR = 8; // længere væk end det tager den snigskytteriflen
 
 export default {
   name: 'Bobsvin',
-  about: 'En øl i en grøn dåse',
+  about: 'En svamp med en ølhat på',
   color: '#1f9d3a',
 
-  move: 'wheels',
-  abilities: ['smoke', 'dash', 'blink'],
+  move: 'spider',
+  abilities: ['magnet', 'dash', 'blink'],
 
-  // En grøn dåse
+  // En svamp med en ølhat på: en hjelm med en øldåse i hver side og et sugerør fra hver dåse
   design(kit) {
-    kit.cylinder({ r: 0.9, h: 2, at: [0, 1, 0], color: '#1f9d3a' });
+    const stem = '#f1e6d0';
+    const cap = '#b98a5a';
+    const green = '#1f9d3a';
+    const tin = '#cfd6d8';
+    // Stok og svampehat
+    kit.lathe({ points: [[0, 0], [0.44, 0], [0.4, 0.2], [0.32, 0.6], [0.34, 1], [0, 1]], color: stem });
+    kit.lathe({ points: [[0, 0.88], [0.82, 0.86], [0.9, 0.96], [0.84, 1.18], [0.66, 1.38], [0.36, 1.5], [0, 1.54]], color: cap });
+    // Hjelm med skygge
+    kit.lathe({ points: [[0.5, 1.4], [0.5, 1.56], [0.42, 1.76], [0.24, 1.88], [0, 1.92]], color: green });
+    kit.cylinder({ r: 0.6, h: 0.05, at: [0, 1.44, 0.06], color: green });
+    for (const x of [-1, 1]) {
+      // Øldåse med låg
+      kit.cylinder({ r: 0.15, h: 0.4, at: [x * 0.66, 1.64, 0], color: green, metal: 0.3, rough: 0.35 });
+      kit.cylinder({ r: 0.13, h: 0.04, at: [x * 0.66, 1.86, 0], color: tin, metal: 0.8, rough: 0.3 });
+      // Sugerør
+      kit.tube({ points: [[x * 0.66, 1.84, 0], [x * 0.68, 1.98, 0.14], [x * 0.56, 1.6, 0.66], [x * 0.3, 1.06, 0.94], [x * 0.1, 0.78, 0.72], [x * 0.05, 0.72, 0.36]], r: 0.03, color: '#ffffff' });
+    }
+    kit.gun(0.5, 0.6, 0.35); // under svampehatten, så man kan se våbnet
   },
 
   drop(map) {
@@ -44,13 +61,14 @@ export default {
 
     this.track(me, world, enemy);
     if (enemy) this.shoot(me, enemy, out);
+    else this.refill(me, out);
 
     if (distance(me, ring) > ring.r) {
       // Ind i den næste ring, før stormen rammer
       out.move = goTo(ring);
       this.way = angleTo(ring);
     } else if (enemy) {
-      out.move = this.sideways(me, world, enemy);
+      out.move = this.zigzag(me, world, enemy, ring);
     } else {
       this.search(me, world, ring, stuck, out);
     }
@@ -80,22 +98,25 @@ export default {
     else if (this.trail && distance(me, this.trail) < RULES.near) this.trail = null;
   },
 
-  // Sidelæns rundt om fjenden. Den skifter side på tilfældige tidspunkter, men ikke når den har været for længe samme sted
-  sideways(me, world, enemy) {
+  // Zigzag skråt væk fra fjenden. Den skifter side på tilfældige tidspunkter, men ikke når den har været for længe samme sted
+  zigzag(me, world, enemy, ring) {
     if (world.time > this.flip && (me.blocked || me.still < 3)) {
       this.side = -this.side;
       this.flip = world.time + random(0.4, 1.6);
     }
-    return around(enemy, this.side);
+    const a = around(enemy, this.side);
+    const b = away(enemy);
+    const long = Math.hypot(a.x + b.x, a.z + b.z) || 1;
+    const dir = { x: (a.x + b.x) / long, z: (a.z + b.z) / long };
+    // Er kanten af ringen eller en væg i vejen, holder den sig til siden
+    const inside = distance({ x: me.x + dir.x * 3, z: me.z + dir.z * 3 }, ring) <= ring.r;
+    return inside && !me.blocked ? dir : a;
   },
 
   // Vælger højst én evne ad gangen, og kun når den er klar
   ability(me, world, enemy, ring, heal) {
     const to = (id, dir, far) => ({ id, x: me.x + dir.x * far, z: me.z + dir.z * far });
     const shot = world.shots.find((q) => this.hitsMe(me, q));
-
-    // Røg, når den bliver beskudt og har under halvdelen af sit liv
-    if ((shot || world.hits.length) && me.hp < RULES.hp / 2 && me.ready.smoke) return { id: 'smoke', x: me.x, z: me.z };
 
     // Undvig skuddet med Dash. Er Dash ikke klar, slipper den væk fra fjenden med Blink
     if (shot && me.ready.dash) return to('dash', this.dodge(me, shot, ring), 7);
@@ -105,16 +126,22 @@ export default {
       return distance(spot, ring) <= ring.r ? spot : to('blink', this.dodge(me, shot, ring), 9);
     }
 
-    // Dash ud af stormen, men kun når Blink er klar, så der stadig er en flugtmulighed
-    if (distance(me, world.zone) > world.zone.r && me.ready.dash && me.ready.blink) return to('dash', goTo(ring), 7);
+    // Ud af stormen med Dash, ellers med Blink
+    if (distance(me, world.zone) > world.zone.r) {
+      if (me.ready.dash) return to('dash', goTo(ring), 7);
+      if (me.ready.blink) return to('blink', goTo(ring), 9);
+    }
 
     if (heal) return null;
 
-    // Ser den en fjende, flytter den sig væk med Blink, men kun når Dash er klar, så der stadig er en flugtmulighed
+    // Afstand til fjenden: Dash, når den er tæt på, ellers Blink. Kun når begge er klar, så der stadig er en flugtmulighed
     if (enemy && me.ready.blink && me.ready.dash) {
-      const spot = to('blink', away(enemy), 9);
+      const spot = enemy.distance < NEAR ? to('dash', away(enemy), 7) : to('blink', away(enemy), 9);
       if (distance(spot, ring) <= ring.r) return spot;
     }
+
+    // Magnet, når der er noget brugbart inden for 12 meter
+    if (me.ready.magnet && world.loot.some((l) => l.distance <= 12 && this.useful(me, l))) return 'magnet';
     return null;
   },
 
@@ -149,21 +176,31 @@ export default {
   // Sigter der, hvor fjenden er på vej hen, og vælger våben efter afstanden
   shoot(me, enemy, out) {
     const point = lead(enemy);
-    const reaches = (w) => WEAPONS[w.id].range >= enemy.distance;
-    const loaded = me.weapons.filter((w) => w.ammo > 0 || w.reserve !== 0);
-    const now = loaded.find((w) => w.id === me.weapon);
+    out.aim = point;
+
     // Mellem 6 og 8 meter beholder den sit valg, så den ikke skifter frem og tilbage
     if (enemy.distance < NEAR) this.near = true;
     if (enemy.distance > FAR) this.near = false;
-    const wish = this.near ? ['smg', 'sniper'] : ['sniper', 'smg'];
-    const best = wish.map((id) => loaded.find((w) => w.id === id)).find((w) => w && reaches(w));
-    const gun = best || (now && reaches(now) ? now : loaded.find(reaches) || now || loaded[0]);
+    const wish = this.near ? ['rifle', 'sniper'] : ['sniper', 'rifle'];
 
-    out.aim = point;
+    // Kun våben med skud i, der når fjenden. Er det i hånden tomt, skifter den altså i stedet for at lade
+    const ready = me.weapons.filter((w) => w.ammo > 0 && WEAPONS[w.id].range >= enemy.distance);
+    const best = wish.map((id) => ready.find((w) => w.id === id)).find(Boolean);
+    const gun = best || ready.find((w) => w.id === me.weapon) || ready[0];
+
+    if (!gun) this.refill(me, out);
+    else if (gun.id !== me.weapon) out.weapon = gun.id;
+    else out.fire = Math.abs(turnTo(angleTo(point))) < 0.1;
+  },
+
+  // Lader et tomt våben, når der ikke er noget at skyde med eller på
+  refill(me, out) {
+    if (me.reloading) return;
+    const empty = me.weapons.filter((w) => w.ammo === 0 && w.reserve !== 0);
+    const gun = empty.find((w) => w.id === me.weapon) || empty[0];
     if (!gun) return;
-    if (gun.id !== me.weapon) out.weapon = gun.id;
-    else if (me.ammo === 0) out.reload = true;
-    else out.fire = reaches(gun) && Math.abs(turnTo(angleTo(point))) < 0.1;
+    if (gun.id === me.weapon) out.reload = true;
+    else out.weapon = gun.id;
   },
 
   // Henter det, den kan bruge, inde i ringen: førstehjælp først, så de bedste våben, så det nærmeste.
