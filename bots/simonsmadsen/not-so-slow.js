@@ -2,10 +2,14 @@
 // Han holder sig tæt på væggene og leder efter en sniper og førstehjælp.
 // Når han har en sniper, går han efter et drab. Bagefter er det tilbage til væggene.
 const LOW_HP = 60;
-const SMOKE_HP = 20; // under det her kaster han røg og flygter
+const SMOKE_HP = 40; // under det her kaster han røg og flygter
 const WEAK_HP = 30; // en modstander under det her angriber han med det samme
 const REACH = 1.8; // så tæt på skal man være for at samle op
-const DANGER = 9; // så tæt på en modstander kører han ikke efter liv
+const KEEP_AWAY = 50; // så langt fra modstandere holder han sig, når han har en sniper
+const JIGGLE = 1; // meter frem og tilbage, mens han skyder
+const SECTOR = Math.PI / 4; // så langt til hver side tæller en modstander med i en flugtretning
+const AHEAD = 1.5; // sekunder, han ser fremad, før han kigger sig omkring igen
+const DANGER = 15; // så tæt på en modstander kører han ikke efter liv
 const LAP_POINTS = 8; // punkter på en omgang rundt på banen
 
 // Punktet bag en væg, set fra fjenden
@@ -183,6 +187,10 @@ export default {
     this.recover = false; // henter liv efter et drab
     this.neededLife = false;
     this.skip = {}; // ting, han ikke kunne få fat i
+    this.hp = me.hp;
+    this.fleeing = false; // stikker af, fordi han har mistet liv
+    this.turnedFrom = { x: me.x, z: me.z }; // hvor han sidst skiftede side
+    this.look = { step: 0, since: 0 }; // hvilken vej han kigger
     this.radarAnswer = ''; // det seneste svar fra radaren
     this.scanAt = 0; // hvornår han sidst brugte radaren
     this.lastAim = null;
@@ -208,7 +216,7 @@ export default {
         this.radarAnswer = answer;
         this.known = {};
         for (const b of world.radar) {
-          if (distance(me, b) > 1.5) this.known[b.id] = { x: b.x, z: b.z };
+          if (distance(me, b) > 1.5) this.known[b.id] = { id: b.id, x: b.x, z: b.z, time: world.time };
         }
       }
     }
@@ -216,7 +224,7 @@ export default {
     for (const id of Object.keys(this.known)) {
       if (distance(me, this.known[id]) < 4 && canSee(this.known[id])) delete this.known[id];
     }
-    for (const e of world.enemies) this.known[e.id] = { x: e.x, z: e.z };
+    for (const e of world.enemies) this.known[e.id] = { id: e.id, x: e.x, z: e.z, time: world.time };
     const dangers = Object.values(this.known).sort((a, b) => distance(me, a) - distance(me, b));
     const nearest = dangers[0] || null;
     if (nearest) this.seen = nearest;
@@ -308,20 +316,80 @@ export default {
       return todo.fire;
     };
 
-    // Fra den ene side til den anden foran modstanderen. Han vender, når noget spærrer.
+    // Den modstander, han kommer for tæt på, hvis han kører lige mod punktet.
+    // Er han allerede tæt på, tæller det kun, hvis vejen fører endnu tættere på.
+    const inTheWay = (point) =>
+      dangers.find((e) => distanceToPath(e, me, point) < Math.min(DANGER, distance(me, e) - 0.5));
+
+    // 1 meter frem og tilbage på tværs af modstanderen, så han er svær at ramme. Har han været
+    // for længe det samme sted, bliver han ved til samme side, for ellers koster det liv.
+    const jiggle = (enemy) => {
+      const across = around(enemy, 1);
+      const moved = Math.abs((me.x - this.turnedFrom.x) * across.x + (me.z - this.turnedFrom.z) * across.z);
+      if ((me.still < 6 && moved >= JIGGLE) || (me.blocked && !this.wasBlocked)) {
+        this.side = -this.side;
+        this.turnedFrom = { x: me.x, z: me.z };
+      }
+      this.wasBlocked = me.blocked;
+    };
+    const mix = (a, b) => {
+      const length = Math.hypot(a.x + b.x, a.z + b.z) || 1;
+      return { x: (a.x + b.x) / length, z: (a.z + b.z) / length };
+    };
+
+    // Frem og tilbage foran modstanderen. Med sniper bakker han, til der er 50 meter.
+    const dance = (enemy) => {
+      jiggle(enemy);
+      const gap = distance(me, enemy);
+      const sideways = around(enemy, this.side);
+      if (armed && gap > WEAPONS.sniper.range) return goTo(enemy);
+      const ways = armed && gap < KEEP_AWAY ? [mix(away(enemy), sideways), away(enemy)] : [];
+      ways.push(sideways, around(enemy, -this.side));
+      // Ikke ud i stormen, ud til kanten eller hen til en anden modstander
+      const open = (way) => {
+        const next = { x: me.x + way.x * 4, z: me.z + way.z * 4 };
+        return isSafe(next, world, map) && canSee(next) && !inTheWay(next);
+      };
+      return ways.find(open) || sideways;
+    };
+
+    // Kig i alle retninger: først fremad, så bagud til den ene side og den anden.
+    // Tre blikke dækker hele vejen rundt.
+    const lookAround = (ahead) => {
+      const look = this.look;
+      const angle = angleTo(ahead) + [0, 1, -1][look.step] * ((Math.PI * 2) / 3);
+      const there = Math.abs(turnTo(angle)) < 0.2;
+      if (look.step === 0 ? world.time - look.since > AHEAD : there || world.time - look.since > 1) {
+        look.step = (look.step + 1) % 3;
+        look.since = world.time;
+      }
+      todo.aim = { x: me.x + Math.cos(angle) * 5, z: me.z + Math.sin(angle) * 5 };
+    };
+
     const attack = (enemy) => {
       this.cover = null;
+      this.fleeing = false;
       this.hop = null;
       this.peek = null;
       shoot(enemy);
-      if (me.blocked && !this.wasBlocked) this.side = -this.side;
-      this.wasBlocked = me.blocked;
-      todo.move = around(enemy, this.side);
+      todo.move = dance(enemy);
+    };
+
+    // Skyd, mens han kører videre, og sving fra side til side imens
+    const shootOnTheMove = (enemy) => {
+      shoot(enemy);
+      if (!canSee(enemy) || enemy.distance > WEAPONS[me.weapon].range) return;
+      jiggle(enemy);
+      todo.move = mix(todo.move, around(enemy, this.side));
     };
 
     // En modstander under 30 HP, som et af hans våben kan nå
     const longest = Math.max(0, ...me.weapons.filter((w) => w.ammo + w.reserve > 0).map((w) => WEAPONS[w.id].range));
     const weak = world.enemies.find((e) => e.hp < WEAK_HP && e.distance <= longest);
+
+    // Har han mistet liv siden sidst? Stormen tæller ikke med.
+    const hurt = me.hp < this.hp && world.zone.inside;
+    this.hp = me.hp;
 
     // Ud af stormen først
     if (!world.zone.inside) {
@@ -336,11 +404,6 @@ export default {
       return todo;
     }
 
-    // Den modstander, han kommer for tæt på, hvis han kører lige mod punktet.
-    // Er han allerede tæt på, tæller det kun, hvis vejen fører endnu tættere på.
-    const inTheWay = (point) =>
-      dangers.find((e) => distanceToPath(e, me, point) < Math.min(DANGER, distance(me, e) - 0.5));
-
     // Brug spurt til at komme hurtigere frem, men aldrig mod en modstander.
     // Er radaren klar, bruger han den først. Ellers tjekker han de pladser, han husker.
     const speedUp = (point) => {
@@ -348,6 +411,35 @@ export default {
       if (me.ready.radar || world.time - this.scanAt < 0.12) return; // vent på svar fra radaren
       if (!me.ready.dash || distance(me, point) <= 7 || !canSee(point) || inTheWay(point)) return;
       todo.use = { id: 'dash', x: point.x, z: point.z };
+    };
+
+    // Hvor mange modstandere han kender i retning af punktet
+    const crowd = (point) => {
+      const way = angleTo(point);
+      return dangers.filter((e) => {
+        const turn = angleTo(e) - way;
+        return Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) < SECTOR;
+      }).length;
+    };
+    // Flugten går i den retning, hvor der er færrest modstandere, og helst om bag en væg.
+    // Er der lige mange, vælger han stedet, der er langt fra dem og tæt på ham selv.
+    const bestCover = () => {
+      const walls = nearest ? coverFrom(nearest, me, world, map) : wallSpots(me, world, map);
+      const open = [0, 1, 2, 3, 4, 5, 6, 7]
+        .map((i) => ({ x: me.x + Math.cos((i * Math.PI) / 4) * 10, z: me.z + Math.sin((i * Math.PI) / 4) * 10 }))
+        .filter((p) => isSafe(p, world, map) && canSee(p));
+      const score = (p) => Math.min(100, ...dangers.map((e) => distance(p, e))) - distance(me, p);
+      const pick = (spots) =>
+        spots
+          .filter((p) => distance(me, p) > 5 && !inTheWay(p))
+          .sort((a, b) => crowd(a) - crowd(b) || score(b) - score(a))[0];
+      return pick(walls) || pick(open) || null;
+    };
+    const runTo = (spot) => {
+      this.cover = spot;
+      this.coverSince = world.time;
+      this.hop = null;
+      this.peek = null;
     };
 
     // Kør mod målet fra væg til væg, så der altid er en at smutte om bag
@@ -374,8 +466,9 @@ export default {
         if (distance(me, this.cover) < 1.5 || world.time - this.coverSince > 5) {
           // Videre den anden vej rundt, væk fra modstanderen
           this.cover = null;
-          this.medkit = null;
-          this.sniper = null;
+          this.fleeing = false;
+          if (this.medkit && inTheWay(this.medkit)) this.medkit = null;
+          if (this.sniper && inTheWay(this.sniper)) this.sniper = null;
           this.lapWay = -this.lapWay;
           if (this.lap) {
             this.lap.i = (this.lap.i + this.lapWay + LAP_POINTS) % LAP_POINTS;
@@ -390,20 +483,33 @@ export default {
       }
 
       const goal = found || nextLapPoint();
-      const danger = inTheWay(goal);
-      const spots = danger
-        ? coverFrom(danger, me, world, map).filter((p) => distance(me, p) > 5 && !inTheWay(p))
-        : [];
-      if (spots.length) {
-        this.cover = spots[0];
-        this.coverSince = world.time;
-        this.hop = null;
+      const spot = inTheWay(goal) ? bestCover() : null;
+      if (spot) {
+        runTo(spot);
         skate(this.cover);
         speedUp(this.cover);
       } else {
         followWalls(goal);
       }
     };
+
+    // Har han mistet liv, stikker han af med det samme. Under 40 HP kaster han også røg.
+    const smoke = me.hp < SMOKE_HP && me.ready.smoke;
+    const reached = this.cover && distance(me, this.cover) < 1.5;
+    if ((hurt && !this.fleeing) || smoke || (this.fleeing && reached && world.enemies.length)) {
+      const spot = bestCover();
+      if (spot) {
+        runTo(spot);
+        this.fleeing = true;
+      }
+    }
+    if (smoke) todo.use = 'smoke';
+    if (this.fleeing) {
+      if (me.medkits > 0 && me.hp < LOW_HP) todo.heal = true;
+      hunt(null);
+      if (smoke) todo.use = 'smoke';
+      return todo;
+    }
 
     // Efter et drab henter han liv, til han har 100 HP eller har været hele banen rundt
     if (me.kills > this.kills) {
@@ -420,28 +526,19 @@ export default {
 
     // Under 60 HP, eller lige efter et drab: find liv
     if (me.hp < LOW_HP || this.recover) {
-      // Under 20 HP: røg, om bag en væg, og så tilbage til jagten
-      const smoke = me.hp < SMOKE_HP && me.ready.smoke;
-      if (smoke) {
-        const spots = this.seen ? coverFrom(this.seen, me, world, map) : wallSpots(me, world, map);
-        this.cover = spots.find((p) => distance(me, p) > 1.5 && !inTheWay(p)) || spots[0] || null;
-        this.coverSince = world.time;
-        this.peek = null;
-      }
-
       if (me.medkits > 0 || this.cover) {
         if (me.medkits > 0) todo.heal = true;
         hunt(null);
-        if (smoke) todo.use = 'smoke';
+        if (!this.cover) lookAround(todo.aim);
         return todo;
       }
       if (this.medkit) this.peek = null;
       // Hele banen rundt uden at finde noget: find en modstander og en væg
-      else if (!smoke && lapped && this.seen && peekFromWall(this, me, world, todo, skate, shoot)) return todo;
+      else if (lapped && this.seen && peekFromWall(this, me, world, todo, skate, shoot)) return todo;
       hunt(this.medkit);
       // Han skyder også på vej efter liv, men ikke når han flygter om bag en væg
-      if (world.enemies[0] && !this.cover) shoot(world.enemies[0]);
-      if (smoke) todo.use = 'smoke';
+      if (world.enemies[0] && !this.cover) shootOnTheMove(world.enemies[0]);
+      else if (!this.cover) lookAround(todo.aim);
       return todo;
     }
 
@@ -451,17 +548,19 @@ export default {
     // Han har en sniper: gå efter et drab
     if (armed && enemy) {
       attack(enemy);
-      if (enemy.distance > WEAPONS.sniper.range) todo.move = goTo(enemy);
       return todo;
     }
 
-    // Kan han ikke se nogen, kører han mod den nærmeste, han husker, med front mod den
+    // Han kan kun se 45 meter frem. Længere væk bruger han de pladser, han husker:
+    // han holder 50 meters afstand og skyder, når radaren lige har fundet modstanderen.
     const prey = dangers.find((e) => !inStorm(e));
     if (armed && prey) {
       this.cover = null;
       this.hop = null;
-      todo.move = goTo(prey);
-      todo.aim = prey;
+      const gap = distance(me, prey);
+      if (world.time - prey.time < 0.5) shoot({ ...prey, vx: 0, vz: 0, distance: gap });
+      else lookAround(prey);
+      todo.move = gap > KEEP_AWAY + 5 ? goTo(prey) : dance(prey);
       return todo;
     }
 
@@ -469,7 +568,8 @@ export default {
     // Han skyder på dem, han møder, men bliver ved med at køre.
     const other = loot.find((l) => l.what !== 'medkit' && l.what !== 'ammo' && wanted(l) && !this.skip[l.id]);
     hunt(this.sniper || this.medkit || (other ? { x: other.x, z: other.z } : null));
-    if (enemy) shoot(enemy);
+    if (enemy) shootOnTheMove(enemy);
+    else if (!this.cover) lookAround(todo.aim);
     return todo;
   },
 };
