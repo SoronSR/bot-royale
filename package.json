@@ -1,0 +1,25 @@
+{
+  "name": "bot-royale",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "host": "vite build --logLevel warn && node server/host.js",
+    "check": "node scripts/check.js",
+    "sim": "node scripts/sim.js",
+    "test": "node scripts/test.js",
+    "guard": "node scripts/guard.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/sofia-sans": "^6.0.0",
+    "@fontsource-variable/sofia-sans-extra-condensed": "^6.0.0",
+    "@jitl/quickjs-singlefile-mjs-release-sync": "^0.32.0",
+    "quickjs-emscripten-core": "^0.32.0",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6"
+  }
+}

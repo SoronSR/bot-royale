@@ -1,0 +1,54 @@
+# Bot Royale
+
+Et battle royale, hvor I hver laver jeres egen AI-bot, slipper den ned på banen og ser, hvem der står tilbage. Alt kører i browseren over jeres eget WiFi. Grafikken er Three.js, lavet med kode.
+
+## Start
+
+```bash
+npm install
+```
+
+```bash
+npm run host
+```
+
+Den, der er vært, kører de to kommandoer. Terminalen viser den adresse, de andre åbner i deres browser. De andre behøver ikke installere noget for at være med.
+
+## Spil
+
+1. Én laver en server, og de andre går ind på den.
+2. Vælg din bot fra mappen `bots`, eller træk din `.js`-fil ind i vinduet.
+3. Værten trykker **Start kampen**.
+4. Klik på banen dér, hvor din bot skal lande.
+5. Stormen lukker sig sammen. Den sidste, der står, vinder. Du får 1 point for hver bot, du overlever, og 2 for hvert drab.
+
+**Styr selv:** Slår værten "Tillad at styre sin bot selv med E" til før kampen, kan du trykke **E** for at overtage din bot og **E** igen for at give den tilbage til dens AI. Du har samme HP, skade og fart som før. Du kan dog se hele banen, og det kan en bot ikke.
+
+## Lav en bot
+
+Læs [BOTS.md](BOTS.md) for alt, en bot kan, og [AGENTS.md](AGENTS.md) for reglerne. Vil du have din bot med i repoet, så send en pull request med din egen mappe, `bots/<dit-github-navn>/`.
+
+## Kommandoer
+
+| Kommando | Hvad den gør |
+| --- | --- |
+| `npm run host` | Bygger spillet og åbner det for WiFi'et |
+| `npm run dev` | Det samme, mens man ændrer på selve spillet |
+| `npm run check <fil>` | Prøver en bot af og siger, hvad der er galt |
+| `npm run sim -- 50` | Lader alle bots i mappen kæmpe 50 kampe i fuld fart og viser stillingen |
+| `npm test` | Prøver at snyde på alle de måder, vi kender |
+
+## Hvor tingene er
+
+| Sted | Indhold |
+| --- | --- |
+| `bots/` | En mappe til hver spiller |
+| `src/rules.js` | HP, våben, bevægelse, evner og storm |
+| `src/sim/` | Kampen. Kører kun på serveren |
+| `src/brain/` | Sandkassen, som botterne kører i |
+| `src/render/` | Alt, man ser |
+| `src/net/`, `server/` | Spil over WiFi, bygget på LAN FPS |
+
+## Er det sikkert?
+
+Værtens computer afgør alt i kampen, så alle skal kunne stole på værten. En bot kører i en lukket sandkasse på værtens computer og kan ikke læse filer eller bruge nettet.

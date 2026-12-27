@@ -1,0 +1,28 @@
+# Kontrollerer hver pull request med koden fra main. Kode fra pull requesten bliver kun hentet som data.
+name: Kontrol af bots
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  kontrol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: git fetch origin "pull/$NUMBER/head"
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+      - run: node scripts/guard.js "$BASE" "$HEAD" "$AUTHOR" "$OWNER"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          OWNER: ${{ github.repository_owner }}
