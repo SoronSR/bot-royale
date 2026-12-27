@@ -2,6 +2,17 @@
 // joke er en sjov tekst om botten, og add er det, der er kommet til. Gør grin med botten, aldrig med den, der har lavet den.
 export const NEWS = [
   {
+    v: '0.1.87',
+    day: '27. december 2026',
+    L: [
+      { name: 'Lortesål', color: '#9fb4bd', joke: 'Stadig en grå kasse. Den kalder det minimalisme.', add: 'Opdateret.' },
+      { name: 'Bobsvin', color: '#1f9d3a', joke: 'Er blevet rystet. Åbn den på eget ansvar.', add: 'Opdateret.' },
+      { name: 'Rustflækkeren', color: '#0000ff', joke: 'En dåse med magnet. Nu hænger den fast på køleskabet.', add: 'Magnet, henter og bruger førstehjælp og slipper ikke sit bytte.' },
+      { name: 'Hård Banan', color: '#ffd92e', joke: 'Er blevet kræsen. Tomme våben må andre rydde op efter.', add: 'Går først efter sniper og riffel og bruger førstehjælp ved 50 HP.' },
+      { name: 'Not So Slow', color: '#3fa34d', joke: 'Har fået kill mode. Han havde den på vinyl først.', add: 'Magnet, hurtigere sving fra side til side og kill mode med riffel.' },
+    ],
+  },
+  {
     v: '0.1.76',
     day: '27. december 2026',
     L: [
