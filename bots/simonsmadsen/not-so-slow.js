@@ -6,7 +6,6 @@ const SMOKE_HP = 20; // under det her kaster han røg og flygter
 const WEAK_HP = 30; // en modstander under det her angriber han med det samme
 const REACH = 1.8; // så tæt på skal man være for at samle op
 const DANGER = 9; // så tæt på en modstander kører han ikke efter liv
-const REMEMBER = 3; // sekunder, han husker, hvor en modstander var
 const LAP_POINTS = 8; // punkter på en omgang rundt på banen
 
 // Punktet bag en væg, set fra fjenden
@@ -173,11 +172,10 @@ export default {
   start(me, map) {
     this.map = map;
     this.side = 1; // hvilken vej han kører til siden
-    this.targetId = null;
-    this.seen = null; // hvor han sidst så en modstander
+    this.seen = null; // hvor den nærmeste modstander er
     this.medkit = null; // hvor han sidst så førstehjælp
     this.sniper = null; // hvor han sidst så en sniper
-    this.known = {}; // modstandere, han har set for nylig
+    this.known = {}; // hvor alle modstandere sidst var, set eller fundet med radar
     this.cover = null; // stedet bag en væg, han er på vej til
     this.lapWay = 1; // hvilken vej han kører rundt på banen
     this.hop = null; // den næste væg på vejen
@@ -185,8 +183,8 @@ export default {
     this.recover = false; // henter liv efter et drab
     this.neededLife = false;
     this.skip = {}; // ting, han ikke kunne få fat i
-    this.scan = []; // bots, radaren har fundet
-    this.scanAt = null; // hvornår han sidst brugte radaren
+    this.radarAnswer = ''; // det seneste svar fra radaren
+    this.scanAt = 0; // hvornår han sidst brugte radaren
     this.lastAim = null;
     this.lap = null;
     this.peek = null;
@@ -196,12 +194,32 @@ export default {
     const map = this.map;
     const todo = {};
 
-    if (world.enemies.length) this.seen = { x: world.enemies[0].x, z: world.enemies[0].z };
-    for (const e of world.enemies) this.known[e.id] = { x: e.x, z: e.z, time: world.time };
-    const dangers = Object.values(this.known).filter((e) => world.time - e.time < REMEMBER);
+    // Radaren kører, hver gang den er klar. Røg og spurt kan komme i stedet for.
+    if (me.ready.radar) {
+      todo.use = 'radar';
+      this.scanAt = world.time;
+    }
 
-    // Radaren viser alle bots, så han springer sig selv over
-    if (world.radar && world.radar.length) this.scan = world.radar.filter((b) => distance(me, b) > 1.5);
+    // Et nyt svar fra radaren erstatter alt, hvad han huskede. Den viser alle bots,
+    // så han springer sig selv over.
+    if (world.radar && world.radar.length) {
+      const answer = JSON.stringify(world.radar);
+      if (answer !== this.radarAnswer) {
+        this.radarAnswer = answer;
+        this.known = {};
+        for (const b of world.radar) {
+          if (distance(me, b) > 1.5) this.known[b.id] = { x: b.x, z: b.z };
+        }
+      }
+    }
+    // Tæt på ser han hele vejen rundt. Er modstanderen der ikke længere, så glem pladsen.
+    for (const id of Object.keys(this.known)) {
+      if (distance(me, this.known[id]) < 4 && canSee(this.known[id])) delete this.known[id];
+    }
+    for (const e of world.enemies) this.known[e.id] = { x: e.x, z: e.z };
+    const dangers = Object.values(this.known).sort((a, b) => distance(me, a) - distance(me, b));
+    const nearest = dangers[0] || null;
+    if (nearest) this.seen = nearest;
 
     // Alt, der ligger ude i stormen, findes ikke for ham
     const inStorm = (p) => distance(p, world.zone) >= world.zone.r;
@@ -295,7 +313,6 @@ export default {
       this.cover = null;
       this.hop = null;
       this.peek = null;
-      this.targetId = enemy.id;
       shoot(enemy);
       if (me.blocked && !this.wasBlocked) this.side = -this.side;
       this.wasBlocked = me.blocked;
@@ -321,26 +338,16 @@ export default {
 
     // Den modstander, han kommer for tæt på, hvis han kører lige mod punktet.
     // Er han allerede tæt på, tæller det kun, hvis vejen fører endnu tættere på.
-    const tooClose = (bots, point) =>
-      bots.find((e) => distanceToPath(e, me, point) < Math.min(DANGER, distance(me, e) - 0.5));
-    const inTheWay = (point) => tooClose(dangers, point);
+    const inTheWay = (point) =>
+      dangers.find((e) => distanceToPath(e, me, point) < Math.min(DANGER, distance(me, e) - 0.5));
 
     // Brug spurt til at komme hurtigere frem, men aldrig mod en modstander.
-    // Han bruger altid radaren først og spurter kun, hvis den viser, at vejen er fri.
+    // Er radaren klar, bruger han den først. Ellers tjekker han de pladser, han husker.
     const speedUp = (point) => {
       if (me.hp < SMOKE_HP && me.ready.smoke) return; // røgen kommer først
+      if (me.ready.radar || world.time - this.scanAt < 0.12) return; // vent på svar fra radaren
       if (!me.ready.dash || distance(me, point) <= 7 || !canSee(point) || inTheWay(point)) return;
-      const age = this.scanAt === null ? Infinity : world.time - this.scanAt;
-      if (age < 0.12) return; // vent på svar fra radaren
-      if (age < 1) {
-        if (tooClose(this.scan, point)) return;
-        todo.use = { id: 'dash', x: point.x, z: point.z };
-        this.scanAt = null;
-      } else if (me.ready.radar) {
-        todo.use = 'radar';
-        this.scan = [];
-        this.scanAt = world.time;
-      }
+      todo.use = { id: 'dash', x: point.x, z: point.z };
     };
 
     // Kør mod målet fra væg til væg, så der altid er en at smutte om bag
@@ -374,7 +381,6 @@ export default {
             this.lap.i = (this.lap.i + this.lapWay + LAP_POINTS) % LAP_POINTS;
             this.lap.since = world.time;
           }
-          this.known = {};
           found = null;
         } else {
           skate(this.cover);
@@ -414,8 +420,6 @@ export default {
 
     // Under 60 HP, eller lige efter et drab: find liv
     if (me.hp < LOW_HP || this.recover) {
-      this.targetId = null;
-
       // Under 20 HP: røg, om bag en væg, og så tilbage til jagten
       const smoke = me.hp < SMOKE_HP && me.ready.smoke;
       if (smoke) {
@@ -442,13 +446,22 @@ export default {
     }
 
     this.peek = null;
-    const enemy = world.enemies.find((e) => e.id === this.targetId) || world.enemies[0];
-    this.targetId = enemy ? enemy.id : null;
+    const enemy = world.enemies[0]; // den nærmeste
 
     // Han har en sniper: gå efter et drab
     if (armed && enemy) {
       attack(enemy);
       if (enemy.distance > WEAPONS.sniper.range) todo.move = goTo(enemy);
+      return todo;
+    }
+
+    // Kan han ikke se nogen, kører han mod den nærmeste, han husker, med front mod den
+    const prey = dangers.find((e) => !inStorm(e));
+    if (armed && prey) {
+      this.cover = null;
+      this.hop = null;
+      todo.move = goTo(prey);
+      todo.aim = prey;
       return todo;
     }
 
